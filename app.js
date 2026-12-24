@@ -74,6 +74,7 @@ let showAll = false, moreLoaded, dataReady = false;
 let origin = null; // { lat, lon, kind: 'me' | 'point' }; null means the map centre
 let limit = PAGE, savedTab = 'want', searchKind = 'all', offlineClosed = false, locationDenied = false, shownPlace = null;
 
+// The app was first called Travel Map. Keep this key and the backup marker, or saved places and old backups are lost.
 const STORE = 'travel-map-saved';
 function readSaved() {
   const raw = localStorage.getItem(STORE);
@@ -221,7 +222,7 @@ function renderArea() {
     h('button', { class: 'btn', style: 'margin-bottom:10px', type: 'button', onclick: () => { $('search').value = ''; location.hash = ''; } }, 'Clear area'),
     h('p', { class: 'sub where' }, `${area.detail} · best known first`),
     list.length ? h('ul', { class: 'list' }, list.map(p => card(p, origin?.kind === 'me' ? origin : null)))
-      : emptyState('No places here', 'Travel Map only has places in Germany so far. Inside Germany, try Show all or other categories.'),
+      : emptyState('No places here', 'Euro-Guide only has places in Germany so far. Inside Germany, try Show all or other categories.'),
     moreButton(inside.length));
   loadThumbs(list);
 }
@@ -381,7 +382,7 @@ function renderSaved() {
 }
 function exportBackup() {
   const url = URL.createObjectURL(new Blob([backupText()], { type: 'application/json' }));
-  h('a', { href: url, download: `travel-map-backup-${new Date().toISOString().slice(0, 10)}.json` }).click();
+  h('a', { href: url, download: `euro-guide-backup-${new Date().toISOString().slice(0, 10)}.json` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 $('import-file').addEventListener('change', async e => {
@@ -389,7 +390,7 @@ $('import-file').addEventListener('change', async e => {
   e.target.value = '';
   if (!file) return;
   let incoming;
-  try { incoming = parseBackup(await file.text(), Object.keys(CATS)); } catch { toast('That file is not a Travel Map backup.'); return; }
+  try { incoming = parseBackup(await file.text(), Object.keys(CATS)); } catch { toast('That file is not a Euro-Guide backup.'); return; }
   const before = { ...saved };
   for (const [id, s] of Object.entries(incoming)) {
     const mine = saved[id];

@@ -1,6 +1,6 @@
 {
-  "name": "Travel Map",
-  "short_name": "Travel Map",
+  "name": "Euro-Guide",
+  "short_name": "Euro-Guide",
   "description": "Sights and hiking trails in Germany",
   "start_url": "./",
   "display": "standalone",

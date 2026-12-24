@@ -6,7 +6,7 @@ import { parseKm, safeUrl, simplify } from '../lib.js';
 const root = new URL('../', import.meta.url);
 const cache = new URL('.cache/', root);
 await mkdir(cache, { recursive: true });
-const headers = { 'User-Agent': 'travel-map-build/1.0', Accept: 'application/json' };
+const headers = { 'User-Agent': 'euro-guide-build/1.0', Accept: 'application/json' };
 
 async function cached(name, run) {
   const file = new URL(`${name}.json`, cache);
