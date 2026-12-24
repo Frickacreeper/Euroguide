@@ -190,7 +190,7 @@ function openArea(a) {
   toast(`No border is mapped for ${a.name}. Showing what is nearby.`);
   $('search').value = '';
   setOrigin({ lat: a.lat, lon: a.lon, kind: 'point' });
-  map.easeTo({ center: [a.lon, a.lat], zoom: 11, padding: padding() });
+  map.easeTo({ center: [a.lon, a.lat], zoom: 11, offset: centreOffset() });
 }
 function drawArea() {
   if (mapReady) map.getSource('area').setData(area ? { type: 'Feature', properties: {}, geometry: area.geo } : collection([]));
@@ -521,6 +521,8 @@ function drawRoute(lines) {
   for (const l of lines) for (const c of l) box.extend(c);
   map.fitBounds(box, { padding: padding(), maxZoom: 15 });
 }
+// easeTo would remember padding and fitBounds would then add it twice, so centring uses an offset.
+const centreOffset = () => isWide() ? [0, 0] : [0, (padding().top - padding().bottom) / 2];
 const padding = () => isWide() ? 60 : { top: 130, left: 30, right: 30, bottom: Math.round(innerHeight * (panel.dataset.size === 'peek' ? 0.12 : 0.5)) };
 
 map.on('click', async e => {
@@ -565,7 +567,7 @@ $('near').addEventListener('click', () => {
     $('search').value = '';
     location.hash = '';
     setOrigin({ lat: coords.latitude, lon: coords.longitude, kind: 'me' });
-    map.easeTo({ center: [coords.longitude, coords.latitude], zoom: 11, padding: padding() });
+    map.easeTo({ center: [coords.longitude, coords.latitude], zoom: 11, offset: centreOffset() });
   }, () => { toast(''); failed(); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
 });
 
@@ -628,7 +630,7 @@ async function navigate() {
   if (changed) drawRoute([]);
   if (p) {
     setSize(p.c === 'trail' ? 'half' : 'full');
-    map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 12), padding: padding() });
+    map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 12), offset: centreOffset() });
   } else if (area) {
     setSize('half');
     if (newArea) map.fitBounds(area.box, { padding: padding() });
