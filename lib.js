@@ -66,7 +66,7 @@ export function parseBackup(text, categories) {
     if (!/^[nwr]\d+$/.test(id) || !p || typeof p.n !== 'string' || !categories.includes(p.c) ||
       !(Math.abs(p.lat) <= 90) || !(Math.abs(p.lon) <= 180)) continue;
     const place = { id, c: p.c, n: p.n, lat: +p.lat, lon: +p.lon };
-    for (const k of ['e', 'we', 'wd', 'h', 'u', 's']) if (typeof p[k] === 'string') place[k] = p[k];
+    for (const k of ['e', 'we', 'wd', 'wf', 'h', 'u', 's']) if (typeof p[k] === 'string') place[k] = p[k];
     for (const k of ['d', 'r']) if (typeof p[k] === 'number') place[k] = p[k];
     out[id] = { place, want: !!s.want, visited: !!s.visited, note: typeof s.note === 'string' ? s.note : '' };
   }

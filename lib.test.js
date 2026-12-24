@@ -32,7 +32,7 @@ test('only web links are accepted', () => {
   for (const bad of ['javascript:alert(1)', '', 'nothing']) assert.equal(safeUrl(bad), undefined, bad);
 });
 test('backups round-trip and bad entries are dropped', () => {
-  const place = { id: 'w1', c: 'castle', n: 'Burg Eltz', lat: 50.2, lon: 7.3 };
+  const place = { id: 'w1', c: 'castle', n: 'Burg Eltz', wf: 'Château d’Eltz', lat: 50.2, lon: 7.3 };
   const good = { place, want: true, visited: false, note: 'book tickets' };
   const text = JSON.stringify({ app: 'travel-map', saved: { w1: good, x: good, w2: { place: { ...place, lat: 999 } }, w3: { place: { ...place, c: 'nope' } }, w4: null } });
   assert.deepEqual(parseBackup(text, ['castle']), { w1: good });

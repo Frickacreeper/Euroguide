@@ -1,11 +1,19 @@
-// Downloads Germany's sights and trails into data/. Run: npm run data
+// Downloads one country's sights and trails into data/. Run: npm run data -- de (or fr)
 // Raw replies are kept in .cache/ so a failed run can resume; delete that folder for a full refresh.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { parseKm, safeUrl, simplify } from '../lib.js';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { distanceKm, fold, parseKm, safeUrl, simplify } from '../lib.js';
 
 const root = new URL('../', import.meta.url);
-const cache = new URL('.cache/', root);
+const COUNTRIES = { // OpenStreetMap area, and the Wikipedia language used when there is no English article
+  de: { area: 3600051477, lang: 'de' },
+  fr: { area: 3601403916, lang: 'fr' }, // mainland France and Corsica
+};
+const code = process.argv[2], country = COUNTRIES[code];
+if (!country) throw new Error(`Choose a country: ${Object.keys(COUNTRIES).join(', ')}`);
+const localTitle = `w${code[0]}`; // field holding the local article title: wd, wf
+const cache = new URL(`.cache/${code}/`, root);
 await mkdir(cache, { recursive: true });
+await mkdir(new URL(`data/${code}/`, root), { recursive: true });
 const headers = { 'User-Agent': 'euro-guide-build/1.0', Accept: 'application/json' };
 
 async function cached(name, run) {
@@ -47,7 +55,7 @@ async function pool(jobs, size) {
 }
 
 const overpass = (name, body, out = 'out tags center qt;') => () => cached(name, () =>
-  post('https://overpass-api.de/api/interpreter', { data: `[out:json][timeout:240];area(3600051477)->.a;${body}${out}` }));
+  post('https://overpass-api.de/api/interpreter', { data: `[out:json][timeout:240];area(${country.area})->.a;${body}${out}` }));
 
 // Order matters: a castle that is also a museum is listed once, as a castle.
 const queries = [
@@ -86,73 +94,101 @@ const facts = await pool(chunks.map((c, i) => () => cached(`wikidata-geo-${i}-${
   query: `SELECT ?i ?n ?en ?we ?wd ?geo { VALUES ?i {${c.map(q => `wd:${q}`).join(' ')}} ?i wikibase:sitelinks ?n. BIND(EXISTS { ?i wdt:P625 [] } AS ?geo)
     OPTIONAL { ?i rdfs:label ?en. FILTER(LANG(?en)="en") }
     OPTIONAL { ?we schema:about ?i; schema:isPartOf <https://en.wikipedia.org/>. }
-    OPTIONAL { ?wd schema:about ?i; schema:isPartOf <https://de.wikipedia.org/>. } }`,
+    OPTIONAL { ?wd schema:about ?i; schema:isPartOf <https://${country.lang}.wikipedia.org/>. } }`,
 }))), 3);
 const title = v => v && decodeURIComponent(v.value.split('/wiki/')[1]).replace(/_/g, ' ');
 for (const f of facts) for (const b of f.results.bindings)
   wiki.set(b.i.value.split('/').pop(), { r: +b.n.value, e: b.en?.value, we: title(b.we), wd: title(b.wd), geo: b.geo.value === 'true' });
 
-const seen = new Set(), notable = [], rest = [];
-let noPosition = 0;
-queries.forEach(([c], i) => {
-  for (const e of replies[i].elements) {
-    const t = e.tags, at = e.center ?? e;
-    // Some places link to a topic ("museum", "common buzzard") instead of themselves; topics have no coordinates.
-    const linked = qid(t), q = c === 'trail' || wiki.get(linked)?.geo ? linked : undefined;
-    if (at.lat === undefined) { noPosition++; continue; }
-    const id = e.type[0] + e.id;
-    if (seen.has(id) || (c !== 'trail' && q && seen.has(q))) continue;
-    seen.add(id);
-    if (c !== 'trail' && q) seen.add(q);
-    const w = wiki.get(q) ?? {};
-    // Trail stages share their parent trail's Wikipedia entry, so its title would hide the stage name.
-    const english = c === 'trail' ? t['name:en'] : w.we ?? t['name:en'] ?? w.e;
-    const p = {
-      id, c, n: t.name.trim(), lat: +at.lat.toFixed(5), lon: +at.lon.toFixed(5),
-      e: english && english !== t.name ? english : undefined,
-      we: w.we, wd: w.wd ?? (/^de:(.+)/.exec(t.wikipedia ?? '')?.[1]), r: w.r,
-      h: t.opening_hours, u: safeUrl(t.website ?? t['contact:website'] ?? ''),
-      d: c === 'trail' ? parseKm(t.distance) : undefined,
-      s: c === 'trail' ? t.sac_scale ?? t.difficulty : undefined,
-    };
-    const isNotable = c === 'church' ? t.building === 'cathedral' || w.r >= 4
-      : c === 'trail' ? i === 6 || !!q
-      : !!q || !!t.wikipedia;
-    (isNotable ? notable : rest).push(p);
-  }
-});
-
-for (const [name, list] of [['notable', notable], ['more', rest]]) {
-  if (list.length < 5000) throw new Error(`${name}: only ${list.length} places, keeping the old file`);
-  const text = JSON.stringify(list);
-  await writeFile(new URL(`data/${name}.json`, root), text);
-  const counts = {};
-  for (const p of list) counts[p.c] = (counts[p.c] ?? 0) + 1;
-  console.log(name, list.length, `${(text.length / 1e6).toFixed(1)} MB`, counts);
-}
-console.log('skipped without a position:', noPosition);
-
-// Routes of the major trails ship with the app, because the live route service is often busy.
+// Known trails have a Wikipedia article. Their routes ship with the app, because the live route service is often busy.
+// Files already in data/routes/ are kept, so a stopped run resumes; delete them to refresh the routes.
 // shortcut: follows stages one level deep; deeper trails fall back to the live service in the app
-const major = replies[6].elements.map(e => e.id).sort((a, b) => a - b), batches = [];
-for (let i = 0; i < major.length; i += 100) batches.push(major.slice(i, i + 100));
-await mkdir(new URL('data/routes/', root), { recursive: true });
-let routeCount = 0;
-await pool(batches.map((ids, i) => async () => {
-  const batch = await cached(`routes-${i}-${ids[0]}`, async () => {
-    const { elements } = await post('https://overpass-api.de/api/interpreter', { data:
-      `[out:json][timeout:240];rel(id:${ids})->.p;(.p;rel(r.p);)->.q;.q out skel qt;way(r.q);out skel geom qt;` });
-    const ways = new Map(), rels = new Map();
-    for (const e of elements) {
-      if (e.type === 'relation') rels.set(e.id, e.members ?? []);
-      else if (e.geometry) ways.set(e.id, simplify(e.geometry.filter(Boolean).map(g => [+g.lon.toFixed(5), +g.lat.toFixed(5)]), 8));
+const articles = t => { const w = wiki.get(qid(t)); return [w?.we, w?.wd].filter(Boolean); };
+const routeDir = new URL('data/routes/', root);
+await mkdir(routeDir, { recursive: true });
+const have = new Set(await readdir(routeDir));
+const wanted = trails.filter(e => articles(e.tags).length && !have.has(`r${e.id}.json`)).map(e => e.id), batches = [];
+for (let i = 0; i < wanted.length; i += 100) batches.push(wanted.slice(i, i + 100));
+async function mappedKm(id) {
+  let lines;
+  try { lines = JSON.parse(await readFile(new URL(`r${id}.json`, routeDir), 'utf8')); } catch { return undefined; }
+  return lines.flatMap(l => l.slice(1).map((c, i) => distanceKm({ lon: l[i][0], lat: l[i][1] }, { lon: c[0], lat: c[1] }))).reduce((a, b) => a + b, 0);
+}
+const kmOf = new Map();
+
+// A trail is shown by default when it is known in its own right and can be walked in a day.
+// Stages and link paths share their parent trek's article, so only the one named like the article counts.
+const DAY_KM = 25;
+const plain = text => fold(text).replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-z0-9]/g, '');
+const PIECE = /etappe|étape|abschnitt|teilst|deeltraject|tronçon|section|variante|alternativ|verbindung|zuweg|zustieg|liaison|\[|\(.* [-–] .*\)/i;
+const sharing = new Map();
+for (const e of trails) if (qid(e.tags)) sharing.set(qid(e.tags), (sharing.get(qid(e.tags)) ?? 0) + 1);
+function knownDayHike({ id, tags: t }) {
+  const titles = articles(t).map(plain);
+  if (!titles.length || PIECE.test(t.name) || !titles.includes(plain(t.name)) && sharing.get(qid(t)) > 1) return false;
+  const lengths = [parseKm(t.distance), kmOf.get(id)].filter(Boolean);
+  return lengths.length > 0 && Math.max(...lengths) <= DAY_KM;
+}
+
+async function writeLists() {
+  for (const e of trails) if (articles(e.tags).length) kmOf.set(e.id, await mappedKm(e.id));
+  const seen = new Set(), notable = [], rest = [];
+  let noPosition = 0;
+  queries.forEach(([c], i) => {
+    for (const e of replies[i].elements) {
+      const t = e.tags, at = e.center ?? e;
+      // Some places link to a topic ("museum", "common buzzard") instead of themselves; topics have no coordinates.
+      const linked = qid(t), q = c === 'trail' || wiki.get(linked)?.geo ? linked : undefined;
+      if (at.lat === undefined) { noPosition++; continue; }
+      const id = e.type[0] + e.id;
+      if (seen.has(id) || (c !== 'trail' && q && seen.has(q))) continue;
+      seen.add(id);
+      if (c !== 'trail' && q) seen.add(q);
+      const w = wiki.get(q) ?? {};
+      // Trail stages share their parent trail's Wikipedia entry, so its title would hide the stage name.
+      const english = c === 'trail' ? t['name:en'] : w.we ?? t['name:en'] ?? w.e;
+      const p = {
+        id, c, n: t.name.trim(), lat: +at.lat.toFixed(5), lon: +at.lon.toFixed(5),
+        e: english && english !== t.name ? english : undefined,
+        we: w.we, [localTitle]: w.wd ?? new RegExp(`^${country.lang}:(.+)`).exec(t.wikipedia ?? '')?.[1], r: w.r,
+        h: t.opening_hours, u: safeUrl(t.website ?? t['contact:website'] ?? ''),
+        // Some sections carry the length of the whole trek; then the app shows the mapped length instead.
+        d: c === 'trail' && !(parseKm(t.distance) > 2 * kmOf.get(e.id)) ? parseKm(t.distance) : undefined,
+        s: c === 'trail' ? t.sac_scale ?? t.difficulty : undefined,
+      };
+      const isNotable = c === 'church' ? t.building === 'cathedral' || w.r >= 4
+        : c === 'trail' ? knownDayHike(e)
+        : !!q || !!t.wikipedia;
+      (isNotable ? notable : rest).push(p);
     }
-    return ids.map(id => {
-      const refs = new Set((rels.get(id) ?? []).flatMap(m => m.type === 'relation' ? rels.get(m.ref) ?? [] : [m]).filter(m => m.type === 'way').map(m => m.ref));
-      return [id, [...refs].map(r => ways.get(r)).filter(l => l?.length > 1)];
-    });
   });
-  // Saved batch by batch, so the app can use what has arrived so far.
-  for (const [id, lines] of batch) if (lines.length) { await writeFile(new URL(`data/routes/r${id}.json`, root), JSON.stringify(lines)); routeCount++; }
+
+  for (const [name, list] of [['notable', notable], ['more', rest]]) {
+    if (list.length < 5000) throw new Error(`${name}: only ${list.length} places, keeping the old file`);
+    const text = JSON.stringify(list);
+    await writeFile(new URL(`data/${code}/${name}.json`, root), text);
+    const counts = {};
+    for (const p of list) counts[p.c] = (counts[p.c] ?? 0) + 1;
+    console.log(name, list.length, `${(text.length / 1e6).toFixed(1)} MB`, counts);
+  }
+  console.log('skipped without a position:', noPosition);
+}
+
+// The lists come first, so a busy route service does not hold them up; new routes then fill in missing lengths.
+await writeLists();
+console.log(`routes to download: ${wanted.length}`);
+await pool(batches.map(ids => async () => {
+  const { elements } = await post('https://overpass-api.de/api/interpreter', { data:
+    `[out:json][timeout:240];rel(id:${ids})->.p;(.p;rel(r.p);)->.q;.q out skel qt;way(r.q);out skel geom qt;` });
+  const ways = new Map(), rels = new Map();
+  for (const e of elements) {
+    if (e.type === 'relation') rels.set(e.id, e.members ?? []);
+    else if (e.geometry) ways.set(e.id, simplify(e.geometry.filter(Boolean).map(g => [+g.lon.toFixed(5), +g.lat.toFixed(5)]), 8));
+  }
+  for (const id of ids) {
+    const refs = new Set((rels.get(id) ?? []).flatMap(m => m.type === 'relation' ? rels.get(m.ref) ?? [] : [m]).filter(m => m.type === 'way').map(m => m.ref));
+    const lines = [...refs].map(r => ways.get(r)).filter(l => l?.length > 1);
+    if (lines.length) await writeFile(new URL(`r${id}.json`, routeDir), JSON.stringify(lines));
+  }
 }), 1);
-console.log(`routes: ${routeCount} of ${major.length}`);
+if (wanted.length) await writeLists();
