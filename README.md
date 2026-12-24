@@ -1,4 +1,4 @@
-# Travel Map
+# Euro-Guide
 
 A phone-friendly map of sights and hiking trails in Germany. Saved places and notes stay in your browser.
 

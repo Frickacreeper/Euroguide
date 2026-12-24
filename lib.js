@@ -59,7 +59,7 @@ export function safeUrl(text) {
 // Backups come from outside the app: keep only well-formed entries, throw if it is not a backup at all.
 export function parseBackup(text, categories) {
   const data = JSON.parse(text);
-  if (data?.app !== 'travel-map' || !data.saved || typeof data.saved !== 'object') throw new Error('Not a Travel Map backup');
+  if (data?.app !== 'travel-map' || !data.saved || typeof data.saved !== 'object') throw new Error('Not a Euro-Guide backup');
   const out = {};
   for (const [id, s] of Object.entries(data.saved)) {
     const p = s?.place;
