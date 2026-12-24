@@ -8,6 +8,8 @@ const COUNTRIES = { // OpenStreetMap area, and the Wikipedia language used when 
   de: { area: 3600051477, lang: 'de' },
   fr: { area: 3601403916, lang: 'fr' }, // mainland France and Corsica
 };
+// Another public server can be used when the main one is down: OVERPASS=https://overpass.private.coffee/api/interpreter
+const OVERPASS = process.env.OVERPASS ?? 'https://overpass-api.de/api/interpreter';
 const code = process.argv[2], country = COUNTRIES[code];
 if (!country) throw new Error(`Choose a country: ${Object.keys(COUNTRIES).join(', ')}`);
 const localTitle = `w${code[0]}`; // field holding the local article title: wd, wf
@@ -55,7 +57,7 @@ async function pool(jobs, size) {
 }
 
 const overpass = (name, body, out = 'out tags center qt;') => () => cached(name, () =>
-  post('https://overpass-api.de/api/interpreter', { data: `[out:json][timeout:240];area(${country.area})->.a;${body}${out}` }));
+  post(OVERPASS, { data: `[out:json][timeout:240];area(${country.area})->.a;${body}${out}` }));
 
 // Order matters: a castle that is also a museum is listed once, as a castle.
 const queries = [
@@ -120,14 +122,20 @@ const kmOf = new Map();
 // Stages and link paths share their parent trek's article, so only the one named like the article counts.
 const DAY_KM = 25;
 const plain = text => fold(text).replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-z0-9]/g, '');
+// Via ferratas are climbs that need safety gear, not walks.
+const CLIMB = /klettersteig|via ferrata/i;
 const PIECE = /etappe|étape|abschnitt|teilst|deeltraject|tronçon|section|variante|alternativ|verbindung|zuweg|zustieg|liaison|\[|\(.* [-–] .*\)/i;
 const sharing = new Map();
 for (const e of trails) if (qid(e.tags)) sharing.set(qid(e.tags), (sharing.get(qid(e.tags)) ?? 0) + 1);
 function knownDayHike({ id, tags: t }) {
-  const titles = articles(t).map(plain);
-  if (!titles.length || PIECE.test(t.name) || !titles.includes(plain(t.name)) && sharing.get(qid(t)) > 1) return false;
-  const lengths = [parseKm(t.distance), kmOf.get(id)].filter(Boolean);
-  return lengths.length > 0 && Math.max(...lengths) <= DAY_KM;
+  if (PIECE.test(t.name) || CLIMB.test(t.name) || t.sac_scale?.includes('alpine')) return false;
+  // Without a matching name the article is about something else, such as the village the trail starts in.
+  const name = plain(t.name), titles = articles(t).map(plain).filter(Boolean);
+  const own = name.replace(/wander|rund|weg|pfad|steig|tour|sentier|chemin|randonnee|circuit/g, ' ');
+  const exact = titles.includes(name), similar = titles.some(x => [...own].some((_, i) => /^\S{5}$/.test(own.slice(i, i + 5)) && x.includes(own.slice(i, i + 5))));
+  if (!exact && !(similar && sharing.get(qid(t)) === 1)) return false;
+  const mapped = kmOf.get(id), lengths = [parseKm(t.distance), mapped].filter(Boolean);
+  return lengths.length > 0 && Math.max(...lengths) <= DAY_KM && !(mapped < 0.5);
 }
 
 async function writeLists() {
@@ -178,7 +186,7 @@ async function writeLists() {
 await writeLists();
 console.log(`routes to download: ${wanted.length}`);
 await pool(batches.map(ids => async () => {
-  const { elements } = await post('https://overpass-api.de/api/interpreter', { data:
+  const { elements } = await post(OVERPASS, { data:
     `[out:json][timeout:240];rel(id:${ids})->.p;(.p;rel(r.p);)->.q;.q out skel qt;way(r.q);out skel geom qt;` });
   const ways = new Map(), rels = new Map();
   for (const e of elements) {

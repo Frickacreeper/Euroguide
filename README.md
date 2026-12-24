@@ -1,10 +1,10 @@
 # Euro-Guide
 
-A phone-friendly map of sights and hiking trails in Germany and France. Saved places and notes stay in your browser.
+A phone-friendly map of sights and hiking trails in Germany. Saved places and notes stay in your browser.
 
 - Run on a computer: `npm start`, then open http://127.0.0.1:8080
 - Test: `npm test`
-- Refresh the data: delete `.cache/`, then run `npm run data -- de` and `npm run data -- fr`. The free servers are often busy; run it again to resume. Trail routes already in `data/routes/` are kept; delete them first to refresh those too.
+- Refresh the data: delete `.cache/`, then run `npm run data -- de`. The free servers are often busy; run it again to resume. Trail routes already in `data/routes/` are kept; delete them first to refresh those too.
 - Trails shown by default have their own Wikipedia article and are 25 km or shorter. All others appear under Show all.
 
 ## Credits
