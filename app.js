@@ -40,7 +40,8 @@ const DIFFICULTY = {
   alpine_hiking: 'Alpine (T4)', demanding_alpine_hiking: 'Difficult alpine (T5)', difficult_alpine_hiking: 'Very difficult alpine (T6)',
 };
 const SCENE = '<svg class="scene" viewBox="0 0 200 80" aria-hidden="true"><path d="M5 72 48 34l22 18 30-32 38 34 14-10 43 28z" fill="#8cc9a1" opacity=".55"/><path d="M62 72 100 38l40 34z" fill="#5fae7c" opacity=".6"/><path d="m148 14-13 22h7l-9 16h12v20h6V52h12l-9-16h7zM172 34l-8 14h5l-6 11h7v13h4V59h7l-6-11h5z" fill="#2f7a50"/></svg>';
-const GERMANY = [[5.8, 47.2], [15.1, 55.1]];
+const COUNTRIES = ['de', 'fr']; // folders in data/, made by scripts/fetch-data.js
+const START_VIEW = [[-5.2, 41.3], [15.1, 55.1]];
 const PAGE = 50;
 
 const $ = id => document.getElementById(id);
@@ -106,9 +107,12 @@ function update(p, change) {
 
 // ---------- Data ----------
 async function load(file) {
-  const res = await fetch(`data/${file}.json`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  for (const p of await res.json()) {
+  const lists = await Promise.allSettled(COUNTRIES.map(c => getJson(`data/${c}/${file}.json`, 120)));
+  const loaded = lists.filter(l => l.status === 'fulfilled');
+  if (!loaded.length) throw lists[0].reason;
+  if (loaded.length < lists.length) toast('Some countries could not be loaded. Reopen the app when you’re online.');
+  for (const { value } of loaded) for (const p of value) {
+    if (places.has(p.id)) continue; // cross-border trails are in both countries
     p.key = fold([p.n, p.e, p.we].filter(Boolean).join(' | '));
     places.set(p.id, p);
   }
@@ -117,7 +121,7 @@ const loadMore = () => moreLoaded ??= load('more').catch(e => { moreLoaded = und
 async function setShowAll(on) {
   if (on) {
     toast('Loading all places…');
-    try { await loadMore(); toast(''); } catch { toast('Could not load all places. Check your connection.'); render(); return; }
+    try { await loadMore(); if ($('toast').textContent === 'Loading all places…') toast(''); } catch { toast('Could not load all places. Check your connection.'); render(); return; }
   }
   showAll = on;
   refresh();
@@ -127,7 +131,7 @@ const visible = p => (showAll || notableIds.has(p.id)) && (!active.size || activ
 const findPlace = id => places.get(id) ?? saved[id]?.place;
 
 // ---------- Wikipedia and trail routes ----------
-const wikiOf = p => p.we ? ['en', p.we] : p.wd ? ['de', p.wd] : null;
+const wikiOf = p => p.we ? ['en', p.we] : p.wd ? ['de', p.wd] : p.wf ? ['fr', p.wf] : null;
 const summaryUrl = ([lang, title]) => `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}`;
 const routeUrl = p => `https://overpass-api.de/api/interpreter?data=${encodeURIComponent(`[out:json][timeout:60];rel(${p.id.slice(1)});>>->.m;way.m;out geom qt;`)}`;
 const bundledRoute = p => `data/routes/${p.id}.json`;
@@ -170,7 +174,7 @@ async function fetchAreas(path, params) {
   return found.filter(x => /^(boundary|place)$/.test(x.category)).map(x => {
     const [south, north, west, east] = x.boundingbox.map(Number);
     const width = distanceKm({ lat: south, lon: west }, { lat: north, lon: east });
-    // About 15 m for a city, 450 m for Germany. Islands too small to draw at that scale are dropped.
+    // About 15 m for a city, 450 m for a big country. Islands too small to draw at that scale are dropped.
     const thin = rings => rings.map(ring => simplify(ring, width / 2)).filter(ring => ring.length > 3);
     const geo = x.geojson?.type === 'Polygon' ? { type: 'Polygon', coordinates: thin(x.geojson.coordinates) }
       : x.geojson?.type === 'MultiPolygon' ? { type: 'MultiPolygon', coordinates: x.geojson.coordinates.map(thin).filter(p => p.length) } : null;
@@ -185,7 +189,7 @@ async function findAreas(text) {
   setSize('half');
   const same = () => $('search').value === text && !location.hash;
   let found;
-  try { found = await fetchAreas('search', { q: text.trim(), limit: 8, layer: 'address', viewbox: '5.8,55.1,15.1,47.2' }); } catch {
+  try { found = await fetchAreas('search', { q: text.trim(), limit: 8, layer: 'address', viewbox: '-5.2,55.1,15.1,41.3' }); } catch {
     if (same()) show('Area search', h('div', { class: 'banner' }, navigator.onLine ? 'The area search is not responding.' : 'Finding a new area needs internet.', h('button', { class: 'btn', type: 'button', onclick: () => findAreas(text) }, 'Try again')));
     return;
   }
@@ -222,14 +226,14 @@ function renderArea() {
     h('button', { class: 'btn', style: 'margin-bottom:10px', type: 'button', onclick: () => { $('search').value = ''; location.hash = ''; } }, 'Clear area'),
     h('p', { class: 'sub where' }, `${area.detail} · best known first`),
     list.length ? h('ul', { class: 'list' }, list.map(p => card(p, origin?.kind === 'me' ? origin : null)))
-      : emptyState('No places here', 'Euro-Guide only has places in Germany so far. Inside Germany, try Show all or other categories.'),
+      : emptyState('No places here', 'Euro-Guide covers Germany and France so far. Inside them, try Show all or other categories.'),
     moreButton(inside.length));
   loadThumbs(list);
 }
 
 const thumbs = new Map();
 async function loadThumbs(list) {
-  await Promise.all(['en', 'de'].map(async lang => {
+  await Promise.all(['en', 'de', 'fr'].map(async lang => {
     const want = list.filter(p => wikiOf(p)?.[0] === lang && !thumbs.has(p.id));
     for (let i = 0; i < want.length; i += 50) {
       const batch = want.slice(i, i + 50);
@@ -323,7 +327,7 @@ function show(title, ...nodes) {
 const moreButton = total => total > limit && h('button', { class: 'btn', style: 'width:100%;margin-top:10px', type: 'button', onclick: () => { limit += PAGE; render(); } }, 'Show more');
 
 const showAllSwitch = () => h('label', { class: 'switch' }, 'Show all', h('input', { type: 'checkbox', role: 'switch', checked: showAll, onchange: e => setShowAll(e.target.checked) }));
-const scope = () => h('span', {}, showAll ? 'All places' : 'Notable places only');
+const scope = () => h('span', {}, showAll ? 'All places, including long treks' : 'Notable places and day hikes');
 
 function renderNearby() {
   const c = map.getCenter();
@@ -356,12 +360,12 @@ function renderSearch(text) {
   const shown = { all: hits, sights, trails }[searchKind];
   const kind = (id, label, n) => h('button', { class: 'pill', type: 'button', 'aria-pressed': String(searchKind === id), onclick: () => { searchKind = id; limit = PAGE; render(); } }, `${label} (${n.toLocaleString('en')})`);
   const list = shown.slice(0, limit).map(x => x[1]);
-  const all = !showAll && h('button', { class: 'btn', style: 'width:100%;margin-top:10px', type: 'button', onclick: () => setShowAll(true) }, 'Also search lesser-known places');
+  const all = !showAll && h('button', { class: 'btn', style: 'width:100%;margin-top:10px', type: 'button', onclick: () => setShowAll(true) }, 'Also search long treks and lesser-known places');
   show(`${shown.length.toLocaleString('en')} result${shown.length === 1 ? '' : 's'}`,
     h('div', { class: 'pills' }, kind('all', 'All', hits.length), kind('sights', 'Places', sights.length), kind('trails', 'Trails', trails.length)),
     h('button', { class: 'btn area-find', type: 'button', onclick: () => findAreas(text) }, svg(ICONS.area), h('span', {}, `Show “${text.trim()}” as a town, city or country`)),
     list.length ? h('ul', { class: 'list' }, list.map(p => card(p, origin)))
-      : emptyState('No results found', `Nothing matches “${text.trim()}”. Try another spelling, the German name, or a town.`),
+      : emptyState('No results found', `Nothing matches “${text.trim()}”. Try another spelling, the local name, or a town.`),
     moreButton(shown.length), all);
   loadThumbs(list);
 }
@@ -501,7 +505,7 @@ async function baseStyle() {
     return style;
   } catch { return blank(); }
 }
-const map = new MapView({ container: 'map', style: blank(), bounds: GERMANY, fitBoundsOptions: { padding: 20 }, attributionControl: { compact: true, customAttribution: '© OpenStreetMap contributors' }, dragRotate: false, pitchWithRotate: false });
+const map = new MapView({ container: 'map', style: blank(), bounds: START_VIEW, fitBoundsOptions: { padding: 20 }, attributionControl: { compact: true, customAttribution: '© OpenStreetMap contributors' }, dragRotate: false, pitchWithRotate: false });
 map.touchZoomRotate.disableRotation();
 map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
 
