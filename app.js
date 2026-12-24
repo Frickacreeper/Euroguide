@@ -40,8 +40,9 @@ const DIFFICULTY = {
   alpine_hiking: 'Alpine (T4)', demanding_alpine_hiking: 'Difficult alpine (T5)', difficult_alpine_hiking: 'Very difficult alpine (T6)',
 };
 const SCENE = '<svg class="scene" viewBox="0 0 200 80" aria-hidden="true"><path d="M5 72 48 34l22 18 30-32 38 34 14-10 43 28z" fill="#8cc9a1" opacity=".55"/><path d="M62 72 100 38l40 34z" fill="#5fae7c" opacity=".6"/><path d="m148 14-13 22h7l-9 16h12v20h6V52h12l-9-16h7zM172 34l-8 14h5l-6 11h7v13h4V59h7l-6-11h5z" fill="#2f7a50"/></svg>';
-const COUNTRIES = ['de', 'fr']; // folders in data/, made by scripts/fetch-data.js
-const START_VIEW = [[-5.2, 41.3], [15.1, 55.1]];
+// Folders in data/, made by scripts/fetch-data.js. To add France: 'fr' here and in sw.js, start view and search box from -5.2, 41.3, and the wording.
+const COUNTRIES = ['de'];
+const START_VIEW = [[5.8, 47.2], [15.1, 55.1]];
 const PAGE = 50;
 
 const $ = id => document.getElementById(id);
@@ -189,7 +190,7 @@ async function findAreas(text) {
   setSize('half');
   const same = () => $('search').value === text && !location.hash;
   let found;
-  try { found = await fetchAreas('search', { q: text.trim(), limit: 8, layer: 'address', viewbox: '-5.2,55.1,15.1,41.3' }); } catch {
+  try { found = await fetchAreas('search', { q: text.trim(), limit: 8, layer: 'address', viewbox: '5.8,55.1,15.1,47.2' }); } catch {
     if (same()) show('Area search', h('div', { class: 'banner' }, navigator.onLine ? 'The area search is not responding.' : 'Finding a new area needs internet.', h('button', { class: 'btn', type: 'button', onclick: () => findAreas(text) }, 'Try again')));
     return;
   }
@@ -226,7 +227,7 @@ function renderArea() {
     h('button', { class: 'btn', style: 'margin-bottom:10px', type: 'button', onclick: () => { $('search').value = ''; location.hash = ''; } }, 'Clear area'),
     h('p', { class: 'sub where' }, `${area.detail} · best known first`),
     list.length ? h('ul', { class: 'list' }, list.map(p => card(p, origin?.kind === 'me' ? origin : null)))
-      : emptyState('No places here', 'Euro-Guide covers Germany and France so far. Inside them, try Show all or other categories.'),
+      : emptyState('No places here', 'Euro-Guide only covers Germany so far. Inside Germany, try Show all or other categories.'),
     moreButton(inside.length));
   loadThumbs(list);
 }
