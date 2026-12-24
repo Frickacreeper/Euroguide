@@ -160,7 +160,7 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
 
 @media (min-width: 900px) {
   #bar { position: fixed; z-index: 5; inset: 0 0 auto; height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 20px; background: var(--surface); border-bottom: 1px solid var(--line); font-size: 21px; }
-  #bar svg { width: 44px; height: 38px; }
+  #bar img { border-radius: 10px; }
   #nav { inset: 0 auto auto 230px; height: 64px; padding: 0; gap: 28px; border: 0; background: none; z-index: 6; }
   #nav a { font-size: 16px; border-bottom: 3px solid transparent; border-top: 3px solid transparent; padding: 0 4px; color: var(--text); }
   #nav a svg { display: none; }
