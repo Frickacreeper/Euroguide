@@ -1,0 +1,10 @@
+{
+  "name": "travel-map",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "data": "node scripts/fetch-data.js",
+    "test": "node --test",
+    "start": "python -m http.server 8080 --bind 127.0.0.1"
+  }
+}

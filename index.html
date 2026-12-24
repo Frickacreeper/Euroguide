@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Travel Map</title>
+  <meta name="description" content="Sights and hiking trails in Germany">
+  <meta name="theme-color" content="#2e7d4f">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="map" role="region" aria-label="Map"></div>
+  <div id="top">
+    <div id="search-box">
+      <input id="search" type="search" placeholder="Search sights, trails or a city…" aria-label="Search sights, trails, towns, cities or countries" autocomplete="off" enterkeyhint="search">
+    </div>
+    <div id="chips" role="group" aria-label="Categories"></div>
+  </div>
+  <button id="near" type="button"></button>
+  <main id="panel">
+    <button id="handle" type="button" aria-expanded="false" aria-controls="content"><span class="grip"></span><span id="handle-text">Loading places…</span></button>
+    <div id="banners" aria-live="polite"></div>
+    <div id="content"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+  </main>
+  <nav id="nav" aria-label="Main"></nav>
+  <div id="toast" role="status"></div>
+  <input id="import-file" type="file" accept="application/json,.json" hidden>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

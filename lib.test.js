@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { inArea, simplify, distanceKm, formatKm, parseKm, fold, foldQuery, safeUrl, parseBackup } from './lib.js';
+
+test('distance Berlin to Munich is about 504 km', () => {
+  const d = distanceKm({ lat: 52.52, lon: 13.405 }, { lat: 48.137, lon: 11.575 });
+  assert.ok(Math.abs(d - 504) < 3, String(d));
+  assert.equal(formatKm(0.25), '250 m');
+  assert.equal(formatKm(3.21), '3.2 km');
+});
+test('simplify drops straight-line points, keeps bends and loops', () => {
+  assert.deepEqual(simplify([[7, 50], [7.001, 50], [7.002, 50]], 10), [[7, 50], [7.002, 50]]);
+  const bend = [[7, 50], [7.001, 50.001], [7.002, 50]];
+  assert.deepEqual(simplify(bend, 10), bend);
+  const loop = [[7, 50], [7.01, 50], [7.01, 50.01], [7, 50]];
+  assert.deepEqual(simplify(loop, 10), loop);
+});
+test('places inside a border, in a hole, in a second part and outside', () => {
+  const box = (a, b) => [[a, a], [b, a], [b, b], [a, b], [a, a]];
+  const area = { type: 'MultiPolygon', coordinates: [[box(0, 10), box(4, 6)], [box(20, 22)]] };
+  assert.deepEqual([1, 5, 21, 15].map(v => inArea(area, { lat: v, lon: v })), [true, false, true, false]);
+  assert.equal(inArea({ type: 'Polygon', coordinates: [box(0, 10)] }, { lat: 5, lon: 5 }), true);
+});
+test('trail lengths parse, nonsense does not', () => {
+  assert.deepEqual(['11,5 km', '12.3', '800 m', 'ca. 9 km', '10-12', '', undefined].map(parseKm), [11.5, 12.3, 0.8, 9, undefined, undefined, undefined]);
+});
+test('search ignores accents and German spellings', () => {
+  for (const q of ['Königssee', 'konigssee', 'KOENIGSSEE']) assert.ok(foldQuery(q).some(x => fold('Königssee').includes(x)), q);
+});
+test('only web links are accepted', () => {
+  assert.equal(safeUrl('www.burg-eltz.de'), 'https://www.burg-eltz.de/');
+  for (const bad of ['javascript:alert(1)', '', 'nothing']) assert.equal(safeUrl(bad), undefined, bad);
+});
+test('backups round-trip and bad entries are dropped', () => {
+  const place = { id: 'w1', c: 'castle', n: 'Burg Eltz', lat: 50.2, lon: 7.3 };
+  const good = { place, want: true, visited: false, note: 'book tickets' };
+  const text = JSON.stringify({ app: 'travel-map', saved: { w1: good, x: good, w2: { place: { ...place, lat: 999 } }, w3: { place: { ...place, c: 'nope' } }, w4: null } });
+  assert.deepEqual(parseBackup(text, ['castle']), { w1: good });
+  assert.throws(() => parseBackup('{"a":1}', ['castle']));
+  assert.throws(() => parseBackup('not json', ['castle']));
+});
