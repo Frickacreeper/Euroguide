@@ -1,8 +1,8 @@
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'lib.js', 'manifest.webmanifest', 'icon-castle-192.png', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl-worker.js', 'vendor/maplibre-gl.css', 'data/outlines.json', 'data/de/notable.json', 'data/fr/notable.json', 'data/ch/notable.json', 'data/at/notable.json'];
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'lib.js', 'manifest.webmanifest', 'icon-castle-192.png', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl-worker.js', 'vendor/maplibre-gl.css', 'data/outlines.json', 'data/de/notable.json', 'data/fr/notable.json', 'data/ch/notable.json', 'data/at/notable.json', 'data/de/known.json', 'data/fr/known.json', 'data/ch/known.json', 'data/at/known.json'];
 
 self.addEventListener('install', e => {
   self.skipWaiting();
-  e.waitUntil(caches.open('app').then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))));
+  e.waitUntil(caches.open('app').then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'no-cache' })))));
 });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
@@ -33,7 +33,11 @@ self.addEventListener('fetch', e => {
       e.waitUntil(store(route ? 'routes' : 'details', request, r.clone(), route ? 30 : 400));
       return r;
     }));
-  } else if (mapFile) {
+  } else if (/\/(styles|fonts|sprites)\//.test(url.pathname) && mapFile) {
+    const fresh = fetch(request).then(r => { const copy = r.clone(); return store('map', request, copy).then(() => r); });
+    e.respondWith(caches.match(request).then(hit => hit ?? fresh));
+    e.waitUntil(fresh.catch(() => {}));
+  } else if (mapFile) { // this lists the current map tiles, so an old copy is only for offline
     e.respondWith(fetch(request).then(r => { e.waitUntil(store('map', request, r.clone())); return r; })
       .catch(async err => { const hit = await caches.match(request); if (hit) return hit; throw err; }));
   }

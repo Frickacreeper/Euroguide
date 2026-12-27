@@ -78,7 +78,7 @@ const chosen = new Set((localStorage.getItem(COUNTRY_STORE) ?? '').split(' ').fi
 let outlines = { countries: { type: 'FeatureCollection', features: [] }, hidden: { type: 'MultiPolygon', coordinates: [] } };
 const outlinesReady = getJson('data/outlines.json').then(o => { outlines = o; }, () => {}); // without it the app works, but shows the whole world
 const inEurope = p => p.lon > EUROPE[0][0] && p.lon < EUROPE[1][0] && p.lat > EUROPE[0][1] && p.lat < EUROPE[1][1] && !inArea(outlines.hidden, p);
-let showAll = false, moreLoaded, dataReady = false;
+let showAll = false, moreLoaded, knownLoaded, dataReady = false;
 let origin = null; // { lat, lon, kind: 'me' | 'point' }; null means the map centre
 let limit = PAGE, savedTab = 'want', searchKind = 'all', offlineClosed = false, locationDenied = false, shownPlace = null;
 
@@ -119,6 +119,7 @@ async function load(file) {
   if (!loaded.length) throw lists[0].reason;
   if (loaded.length < lists.length) toast('Some countries could not be loaded. Reopen the app when you’re online.');
   for (const { value: { cc, list } } of loaded) for (const p of list) {
+    if (file !== 'more') notableIds.add(p.id);
     if (places.has(p.id)) { places.get(p.id).cc.add(cc); continue; } // cross-border trails are in both countries
     p.cc = new Set([cc]);
     p.key = fold([p.n, p.e, p.we].filter(Boolean).join(' | '));
@@ -802,7 +803,7 @@ async function navigate() {
   let p = id && findPlace(id);
   if (id && !p) {
     if (!dataReady) return; // start() calls navigate again once the data is in
-    try { await loadMore(); } catch {}
+    try { await knownLoaded; if (!findPlace(id)) await loadMore(); } catch {}
     p = findPlace(id);
     if (!p) { toast('That place could not be found.'); location.hash = ''; return; }
     if (location.hash !== `#${view}/${id}`) return;
@@ -890,16 +891,20 @@ async function start() {
     setSize('half');
     return;
   }
-  for (const id of places.keys()) notableIds.add(id);
   dataReady = true;
+  knownLoaded = load('known').then(() => {
+    drawPins();
+    if (!shownPlace && location.hash !== '#saved') render(); // an open place may have a note being typed
+  }, () => toast('Some places could not be loaded. Reopen the app when you’re online.'));
   navigate();
   await outlinesReady;
   if (chosen.size && !location.hash && !origin) fitCountries();
+  await knownLoaded;
 }
 setSize('peek');
 drawChips();
 renderBanners();
 render();
 applyStyle();
-start();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+// The offline copy is made last, so it does not slow down the first open.
+start().finally(() => navigator.serviceWorker?.register('sw.js'));

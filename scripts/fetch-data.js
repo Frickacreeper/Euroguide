@@ -205,8 +205,10 @@ async function writeLists() {
     }
   });
 
-  for (const [name, list] of [['notable', notable], ['more', rest]]) {
-    if (list.length < 1000) throw new Error(`${name}: only ${list.length} places, keeping the old file`);
+  for (const list of [notable, rest]) if (list.length < 1000) throw new Error(`only ${list.length} places, keeping the old files`);
+  // The app opens with the most famous places and fetches the other known ones straight after, for slow connections.
+  const first = p => p.r >= 6 || p.c === 'trail';
+  for (const [name, list] of [['notable', notable.filter(first)], ['known', notable.filter(p => !first(p))], ['more', rest]]) {
     const text = JSON.stringify(list);
     await writeFile(new URL(`data/${code}/${name}.json`, root), text);
     const counts = {};
