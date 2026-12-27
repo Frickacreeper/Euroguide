@@ -574,6 +574,16 @@ async function baseStyle() {
     style.layers = style.layers.filter(l => !l.id.startsWith('poi_')); // our pins replace the map's own
     const land = style.layers.find(l => l.id === 'background');
     if (land && !dark.matches) land.paint = { 'background-color': '#e4f1d8' };
+    // Country borders are faint in both styles, so draw our own in their place: a crisp line over a soft band.
+    const own = /^boundary_(2$|country)/, at = style.layers.findIndex(l => own.test(l.id));
+    if (at >= 0) {
+      const border = (id, opacity, ...widths) => ({ id, type: 'line', source: 'openmaptiles', 'source-layer': 'boundary',
+        filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1], ['!', ['has', 'claimed_by']]],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': dark.matches ? '#ff8fab' : '#b3174d', 'line-opacity': opacity, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, widths[0], 7, widths[1], 12, widths[2]] } });
+      style.layers.splice(at, 0, border('border-band', .2, 5, 9, 16), border('border-line', .9, 1.2, 2, 3));
+      style.layers = style.layers.filter(l => !own.test(l.id));
+    }
     return style;
   } catch { return blank(); }
 }
