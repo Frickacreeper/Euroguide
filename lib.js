@@ -72,3 +72,29 @@ export function parseBackup(text, categories) {
   }
   return out;
 }
+
+export const formatTime = seconds => {
+  const min = Math.max(1, Math.round(seconds / 60));
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min`;
+};
+
+// Turns the routing service's steps into short English instructions, leaving out the ones that need no action.
+export function tripSteps(steps) {
+  const out = [];
+  for (const { maneuver: { type, modifier = '', exit }, name, ref, destinations, distance } of steps) {
+    if (out.length && /^(new name|notification|exit roundabout|exit rotary)$/.test(type)) { out.at(-1).km += distance / 1000; continue; }
+    const road = [name, ref].filter(Boolean).join(', '), side = /left|right/.exec(modifier)?.[0];
+    const onto = road ? ` onto ${road}` : destinations ? ` towards ${destinations}` : '';
+    const turn = modifier === 'uturn' ? 'Make a U-turn' : !side ? 'Continue straight' : modifier.startsWith('slight') ? `Bear ${side}` : `Turn ${modifier}`;
+    const text = type === 'depart' ? `Start${road && ` on ${road}`}`
+      : type === 'arrive' ? `Arrive${side ? `, on the ${side}` : ''}`
+      : /^(roundabout|rotary)$/.test(type) ? `At the roundabout, ${exit ? `take exit ${exit}` : 'continue'}${onto}`
+      : type === 'merge' ? `Merge${onto}`
+      : type === 'on ramp' ? `Take the slip road${onto}`
+      : type === 'off ramp' ? `Take the exit${onto}`
+      : type === 'fork' ? `Keep ${side ?? 'straight'}${onto}`
+      : turn + onto;
+    out.push({ text, km: distance / 1000 });
+  }
+  return out;
+}

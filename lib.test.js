@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inArea, simplify, distanceKm, formatKm, parseKm, fold, foldQuery, safeUrl, parseBackup } from './lib.js';
+import { inArea, simplify, distanceKm, formatKm, parseKm, fold, foldQuery, safeUrl, parseBackup, formatTime, tripSteps } from './lib.js';
 
 test('distance Berlin to Munich is about 504 km', () => {
   const d = distanceKm({ lat: 52.52, lon: 13.405 }, { lat: 48.137, lon: 11.575 });
@@ -40,4 +40,13 @@ test('backups round-trip and bad entries are dropped', () => {
   assert.deepEqual(parseBackup(text, ['castle']), { w1: good });
   assert.throws(() => parseBackup('{"a":1}', ['castle']));
   assert.throws(() => parseBackup('not json', ['castle']));
+});
+
+test('directions read as short instructions', () => {
+  const step = (type, modifier, name, distance, more) => ({ maneuver: { type, modifier, ...more }, name, distance });
+  assert.deepEqual(tripSteps([
+    step('depart', 'left', 'Seebrücke', 100), step('new name', 'straight', 'Pilatusstrasse', 200), step('turn', 'slight right', '', 50),
+    step('roundabout', 'right', 'Ring', 30, { exit: 2 }), step('exit roundabout', 'right', 'Ring', 70), step('continue', 'uturn', '', 10), step('arrive', 'left', '', 0),
+  ]).map(s => `${s.text} ${Math.round(s.km * 1000)}`), ['Start on Seebrücke 300', 'Bear right 50', 'At the roundabout, take exit 2 onto Ring 100', 'Make a U-turn 10', 'Arrive, on the left 0']);
+  assert.deepEqual([20, 2100, 3900].map(formatTime), ['1 min', '35 min', '1 h 05 min']);
 });

@@ -13,3 +13,4 @@ A phone-friendly map of sights and hiking trails in Germany, France and Switzerl
 - Names and links: [Wikidata](https://www.wikidata.org) (CC0). Descriptions and photos load from Wikipedia.
 - Map: [MapLibre](https://maplibre.org) (BSD-3-Clause, see `vendor/`), [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://www.openmaptiles.org).
 - Area search: [Nominatim](https://nominatim.org).
+- Directions: [FOSSGIS routing service](https://routing.openstreetmap.de/about.html), which receives the start and destination.

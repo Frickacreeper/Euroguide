@@ -1,5 +1,5 @@
 import { Map as MapView, Marker, NavigationControl, LngLatBounds, setWorkerUrl } from './vendor/maplibre-gl.js';
-import { inArea, simplify, distanceKm, formatKm, fold, foldQuery, safeUrl, parseBackup } from './lib.js';
+import { inArea, simplify, distanceKm, formatKm, fold, foldQuery, safeUrl, parseBackup, formatTime, tripSteps } from './lib.js';
 
 setWorkerUrl(new URL('vendor/maplibre-gl-worker.js', location.href).href);
 
@@ -420,7 +420,7 @@ function renderPlace(p) {
   const drawActions = () => {
     const s = saved[p.id];
     actions.replaceChildren(
-      h('a', { class: 'btn primary', target: '_blank', rel: 'noopener', href: `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}` }, svg(ICONS.go), 'Directions'),
+      h('a', { class: 'btn primary', href: `#go/${p.id}` }, svg(ICONS.go), 'Directions'),
       h('button', { class: `btn${s?.want ? ' saved' : ''}`, type: 'button', 'aria-pressed': String(!!s?.want), onclick: () => { update(p, { want: !saved[p.id]?.want }); drawActions(); } }, svg(s?.want ? ICONS.star : ICONS.starEmpty), s?.want ? 'Saved' : 'Save'),
       h('button', { class: `btn${s?.visited ? ' done' : ''}`, type: 'button', 'aria-pressed': String(!!s?.visited), onclick: () => { update(p, { visited: !saved[p.id]?.visited }); drawActions(); } }, svg(ICONS.check), s?.visited ? 'Visited' : 'Mark as visited'));
   };
@@ -444,7 +444,7 @@ function renderPlace(p) {
   content.scrollTop = 0;
   if (saved[p.id]?.want || saved[p.id]?.visited) keepOffline(p); // fills in anything that failed when it was saved
 
-  const current = () => shownPlace === p;
+  const current = () => shownPlace === p && !going;
   if (w) getJson(summaryUrl(w)).then(s => {
     if (!current()) return;
     if (s.thumbnail) hero.append(photo(heroPhoto(s)));
@@ -478,6 +478,77 @@ function noteBox(p) {
 }
 let cameFrom = '';
 const closePlace = () => { location.hash = cameFrom; };
+
+// ---------- Directions ----------
+const MODES = { foot: ['Walk', 'walking'], bike: ['Bike', 'bicycling'], car: ['Drive', 'driving'] };
+const trips = new Map();
+let going = false, travelMode, tripRun, nextTrip = 0;
+async function getTrip(mode, from, to, current, retry = true) {
+  const at = ({ lat, lon }) => `${lon.toFixed(5)},${lat.toFixed(5)}`;
+  const url = `https://routing.openstreetmap.de/routed-${mode}/route/v1/driving/${at(from)};${at(to)}?overview=full&geometries=geojson&steps=true`;
+  if (!trips.has(url)) {
+    await new Promise(r => setTimeout(r, Math.max(0, nextTrip - Date.now()))); // the free service allows one request a second
+    if (!current()) return;
+    nextTrip = Date.now() + 1100;
+    try { trips.set(url, await getJson(url)); } catch (e) {
+      if (!retry || e.message === 'HTTP 400' || !navigator.onLine) throw e; // 400 means there is no such route
+      nextTrip = Date.now() + 2000; // the free service is sometimes briefly busy
+      return getTrip(mode, from, to, current, false);
+    }
+  }
+  return trips.get(url);
+}
+// A trail's own position is its middle, so aim for the closest point of its route instead.
+async function tripEnd(p, from) {
+  if (p.c !== 'trail') return p;
+  try {
+    const points = (await getRoute(p)).flat().map(([lon, lat]) => ({ lon, lat }));
+    return points.reduce((a, b) => distanceKm(from, b) < distanceKm(from, a) ? b : a);
+  } catch { return p; }
+}
+function renderGo(p) {
+  const run = tripRun = {}, current = () => tripRun === run && going && shownPlace === p;
+  const from = origin, mode = travelMode ?? (from && distanceKm(from, p) < 3 ? 'foot' : 'car');
+  const trip = h('div', {}, h('p', { class: 'sub' }, from ? 'Finding the way…' : 'Finding your location…'));
+  const again = h('button', { class: 'btn', type: 'button', onclick: () => render() }, 'Try again');
+  const say = (text, ...more) => { if (current()) { trip.replaceChildren(h('div', { class: 'banner' }, h('div', {}, text), ...more)); drawRoute([]); } };
+  const google = new URLSearchParams({ api: 1, destination: `${p.lat},${p.lon}`, travelmode: MODES[mode][1], ...from?.kind === 'point' && { origin: `${from.lat},${from.lon}` } });
+  const out = href => ({ href, target: '_blank', rel: 'noopener' });
+  show('Directions', h('div', { class: 'detail', color: CATS[p.c][2] },
+    h('button', { class: 'back', type: 'button', onclick: () => { location.hash = `place/${p.id}`; } }, svg(ICONS.back), h('span', {}, 'Back to place')),
+    h('div', { class: 'detail-info' },
+      h('h1', {}, p.e ?? p.n),
+      h('p', { class: 'sub' }, `From ${from?.kind === 'point' ? 'your chosen point' : 'your location'}. Tap the map to start somewhere else.`),
+      h('div', { class: 'tabs', role: 'group', 'aria-label': 'Travel by' }, Object.entries(MODES).map(([id, [label]]) =>
+        h('button', { type: 'button', 'aria-pressed': String(id === mode), onclick: () => { travelMode = id; render(); } }, label))),
+      trip,
+      h('div', { class: 'actions' },
+        from && h('button', { class: 'btn', type: 'button', onclick: () => {
+          toast('Finding your location…');
+          locate().then(o => { toast(''); if (going && shownPlace === p) setOrigin(o); }, () => toast('Your location could not be found.'));
+        } }, svg(ICONS.pin), from.kind === 'me' ? 'Update my location' : 'Use my location'),
+        h('a', { class: 'btn', ...out(`https://www.google.com/maps/dir/?${google}`) }, svg(ICONS.link), 'Open in Google Maps')),
+      h('p', { class: 'sub' }, 'Routes by ', h('a', out('https://routing.openstreetmap.de/about.html'), 'FOSSGIS'), ', data © ', h('a', out('https://www.openstreetmap.org/copyright'), 'OpenStreetMap contributors'), ' · ', h('a', out('https://www.openstreetmap.org/fixthemap'), 'Fix the map')))));
+
+  if (!from) {
+    locate().then(o => { if (current()) setOrigin(o); }, () => say('Your location is not available. Allow location for this site, or tap the map where you want to start.', again));
+    return;
+  }
+  if (distanceKm(from, p) > 2000) { say(`This is ${formatKm(distanceKm(from, p))} away, too far for directions. Tap the map where you want to start.`); return; }
+  tripEnd(p, from).then(to => getTrip(mode, from, to, current)).then(found => {
+    if (!current()) return;
+    const [{ distance, duration, geometry, legs }] = found.routes, [start, end] = found.waypoints.map(w => w.distance / 1000);
+    const gap = [start > .3 && `starts ${formatKm(start)} from your start point`, end > .3 && `ends ${formatKm(end)} from the ${p.c === 'trail' ? 'trail' : 'place'}`].filter(Boolean).join(' and ');
+    trip.replaceChildren(...[
+      h('div', { class: 'meta strong' }, line(ICONS.clock, formatTime(duration), ''), line(ICONS.length, formatKm(distance / 1000), '')),
+      p.c === 'trail' && h('p', { class: 'sub' }, 'To the closest point of the trail.'),
+      mode === 'car' && h('p', { class: 'sub' }, 'Without traffic.'),
+      gap && h('div', { class: 'banner' }, svg(ICONS.warn), h('div', {}, `This route ${gap}. The rest may not be reachable this way.`)),
+      h('ol', { class: 'steps' }, tripSteps(legs.flatMap(l => l.steps)).map(s => h('li', {}, h('span', {}, s.text), s.km >= .01 && h('span', { class: 'sub' }, formatKm(s.km)))))].filter(Boolean));
+    drawRoute([geometry.coordinates]);
+  }).catch(e => e.message === 'HTTP 400' ? say('No route found this way. Try another way of travelling or another start.')
+    : say(navigator.onLine ? 'Directions are not responding.' : 'Directions need internet.', again));
+}
 
 // ---------- Banners ----------
 function renderBanners() {
@@ -552,9 +623,9 @@ let mapReady = false, route = collection([]);
 function drawPins() {
   if (!mapReady) return;
   const inSaved = location.hash === '#saved';
-  const mine = Object.values(saved).filter(s => s.want || s.visited);
+  const mine = Object.values(saved).filter(s => (s.want || s.visited) && (!going || s.place.id === shownPlace.id)); // directions show only their own place
   const mineIds = new Set(mine.map(s => s.place.id));
-  const others = inSaved ? [] : [...places.values()].filter(p => visible(p) && !mineIds.has(p.id));
+  const others = inSaved || going ? [] : [...places.values()].filter(p => visible(p) && !mineIds.has(p.id));
   // An opened place always gets its own pin, even when filters or clusters would hide it.
   if (shownPlace && !mineIds.has(shownPlace.id)) mine.push({ place: shownPlace });
   map.getSource('places').setData(collection(others.map(p => feature(p))));
@@ -574,13 +645,14 @@ const padding = () => isWide() ? 60 : { top: 130, left: 30, right: 30, bottom: M
 
 map.on('click', async e => {
   if (!mapReady) return;
-  const { x, y } = e.point;
+  const { x, y } = e.point, tapped = { lat: e.lngLat.lat, lon: e.lngLat.lng, kind: 'point' };
+  if (going) { setOrigin(tapped); return; }
   const hit = map.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], { layers: ['saved', 'pins', 'clusters'] })[0];
   if (!hit) {
     if (location.hash.startsWith('#area/')) return; // keep the highlighted area until it is cleared
     if (shownPlace) { closePlace(); return; }
     if (location.hash) { location.hash = ''; return; }
-    setOrigin({ lat: e.lngLat.lat, lon: e.lngLat.lng, kind: 'point' });
+    setOrigin(tapped);
   } else if (hit.layer.id === 'clusters') {
     const zoom = await map.getSource('places').getClusterExpansionZoom(hit.properties.cluster_id);
     map.easeTo({ center: hit.geometry.coordinates, zoom });
@@ -603,20 +675,22 @@ function setOrigin(o) {
   content.scrollTop = 0;
   render();
 }
+const locate = () => new Promise((found, failed) => navigator.geolocation
+  ? navigator.geolocation.getCurrentPosition(({ coords }) => found({ lat: coords.latitude, lon: coords.longitude, kind: 'me' }), failed, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 })
+  : failed());
 $('near').append(svg(ICONS.go), 'Near me');
 $('search-box').prepend(svg(ICONS.search));
 $('near').addEventListener('click', () => {
   const failed = () => { locationDenied = true; if (panel.dataset.size === 'peek') setSize('half'); if (location.hash) location.hash = ''; else render(); };
-  if (!navigator.geolocation) return failed();
   toast('Finding your location…');
-  navigator.geolocation.getCurrentPosition(({ coords }) => {
+  locate().then(me => {
     toast('');
     locationDenied = false;
     $('search').value = '';
     location.hash = '';
-    setOrigin({ lat: coords.latitude, lon: coords.longitude, kind: 'me' });
-    map.easeTo({ center: [coords.longitude, coords.latitude], zoom: 11, offset: centreOffset() });
-  }, () => { toast(''); failed(); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+    setOrigin(me);
+    map.easeTo({ center: [me.lon, me.lat], zoom: 11, offset: centreOffset() });
+  }, () => { toast(''); failed(); });
 });
 
 // ---------- Navigation ----------
@@ -638,9 +712,10 @@ function render() {
   $('nav').replaceChildren(
     h('a', { href: '#', 'aria-current': !onSaved && 'page' }, svg(ICONS.map), 'Map'),
     h('a', { href: '#saved', 'aria-current': onSaved && 'page' }, svg(ICONS.starEmpty), 'Saved'));
+  $('near').hidden = going;
   const searching = !location.hash && !area && $('search').value.trim().length > 1;
-  document.body.dataset.view = shownPlace ? (shownPlace.c === 'trail' ? 'trail' : 'place') : onSaved ? 'saved' : searching ? 'search' : 'map';
-  if (shownPlace) return renderPlace(shownPlace);
+  document.body.dataset.view = shownPlace ? (going || shownPlace.c === 'trail' ? 'trail' : 'place') : onSaved ? 'saved' : searching ? 'search' : 'map';
+  if (shownPlace) return going ? renderGo(shownPlace) : renderPlace(shownPlace);
   if (onSaved) return renderSaved();
   if (!dataReady) return;
   if (locationDenied) return renderLocationHelp();
@@ -649,14 +724,14 @@ function render() {
   renderNearby();
 }
 async function navigate() {
-  const id = /^#place\/([nwr]\d+)$/.exec(location.hash)?.[1];
+  const [, view, id] = /^#(place|go)\/([nwr]\d+)$/.exec(location.hash) ?? [];
   let p = id && findPlace(id);
   if (id && !p) {
     if (!dataReady) return; // start() calls navigate again once the data is in
     try { await loadMore(); } catch {}
     p = findPlace(id);
     if (!p) { toast('That place could not be found.'); location.hash = ''; return; }
-    if (location.hash !== `#place/${id}`) return;
+    if (location.hash !== `#${view}/${id}`) return;
   }
   const areaId = /^#area\/([NWR]\d+)$/.exec(location.hash)?.[1];
   let next = id ? area : null; // an open place keeps its area highlighted
@@ -676,10 +751,12 @@ async function navigate() {
   drawArea();
   if (newArea) limit = PAGE;
   if (!id) cameFrom = location.hash;
-  const changed = shownPlace !== (p || null);
+  const changed = shownPlace !== (p || null) || going !== (view === 'go');
+  going = view === 'go';
   shownPlace = p || null;
   if (changed) drawRoute([]);
-  if (p) {
+  if (going) setSize('half');
+  else if (p) {
     setSize(p.c === 'trail' ? 'half' : 'full');
     map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 12), offset: centreOffset() });
   } else if (area) {
@@ -701,6 +778,7 @@ $('search').addEventListener('input', () => {
     locationDenied = false;
     if (location.hash) history.replaceState(null, '', location.pathname);
     shownPlace = null;
+    going = false;
     area = null;
     drawArea();
     cameFrom = '';
@@ -717,6 +795,7 @@ $('search').addEventListener('keydown', e => {
   if (text.trim().length < 2) return;
   if (location.hash) history.replaceState(null, '', location.pathname);
   shownPlace = area = null;
+  going = false;
   locationDenied = false;
   cameFrom = '';
   drawRoute([]); drawArea(); drawPins();
