@@ -26,6 +26,8 @@ test('trail lengths parse, nonsense does not', () => {
 });
 test('search ignores accents and German spellings', () => {
   for (const q of ['Königssee', 'konigssee', 'KOENIGSSEE']) assert.ok(foldQuery(q).some(x => fold('Königssee').includes(x)), q);
+  for (const [q, name] of [['notre dame de paris', 'Notre-Dame de Paris'], ['lac d annecy', 'Lac d’Annecy'], ["l'orangerie", 'Musée de l’Orangerie'], ['haut koenigsbourg', 'Château du Haut-Kœnigsbourg']])
+    assert.ok(foldQuery(q).some(x => fold(name).includes(x)), q);
 });
 test('only web links are accepted', () => {
   assert.equal(safeUrl('www.burg-eltz.de'), 'https://www.burg-eltz.de/');

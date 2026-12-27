@@ -45,8 +45,8 @@ export function parseKm(text) {
   return n > 0 && n < 20000 ? Math.round(n * 10) / 10 : undefined;
 }
 
-// Lowercase and accent-free, so "konigssee" and "koenigssee" both find "Königssee".
-export const fold = s => s.toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+// Lowercase, without accents or punctuation: "koenigssee" finds "Königssee" and "notre dame" finds "Notre-Dame".
+export const fold = s => s.toLowerCase().replace(/ß/g, 'ss').replace(/œ/g, 'oe').replace(/æ/g, 'ae').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export const foldQuery = s => [fold(s), fold(s).replace(/([aou])e/g, '$1')];
 
 export function safeUrl(text) {

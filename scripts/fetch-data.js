@@ -121,7 +121,7 @@ const kmOf = new Map();
 // A trail is shown by default when it is known in its own right and can be walked in a day.
 // Stages and link paths share their parent trek's article, so only the one named like the article counts.
 const DAY_KM = 25;
-const plain = text => fold(text).replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-z0-9]/g, '');
+const plain = text => fold(text.replace(/\(.*?\)|\[.*?\]/g, '')).replace(/[^a-z0-9]/g, '');
 // Via ferratas are climbs that need safety gear, not walks.
 const CLIMB = /klettersteig|via ferrata/i;
 const PIECE = /etappe|étape|abschnitt|teilst|deeltraject|tronçon|section|variante|alternativ|verbindung|zuweg|zustieg|liaison|\[|\(.* [-–] .*\)/i;

@@ -1,7 +1,7 @@
 {
   "name": "Euro-Guide",
   "short_name": "Euro-Guide",
-  "description": "Sights and hiking trails in Germany",
+  "description": "Sights and hiking trails in Germany and France",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#f8faf8",
