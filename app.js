@@ -41,8 +41,12 @@ const DIFFICULTY = {
 };
 const SCENE = '<svg class="scene" viewBox="0 0 200 80" aria-hidden="true"><path d="M5 72 48 34l22 18 30-32 38 34 14-10 43 28z" fill="#8cc9a1" opacity=".55"/><path d="M62 72 100 38l40 34z" fill="#5fae7c" opacity=".6"/><path d="m148 14-13 22h7l-9 16h12v20h6V52h12l-9-16h7zM172 34l-8 14h5l-6 11h7v13h4V59h7l-6-11h5z" fill="#2f7a50"/></svg>';
 // Folders in data/, made by scripts/fetch-data.js. To add a country: here, in sw.js, and in the wording.
-const COUNTRIES = ['de', 'fr', 'ch', 'at'];
+const COUNTRIES = { de: 'Germany', fr: 'France', ch: 'Switzerland', at: 'Austria' };
 const START_VIEW = [[-5.2, 41.3], [17.2, 55.1]];
+const EUROPE = [[-27, 30], [46, 72.5]];
+// Land south of Europe, where place names are hidden. It runs through the sea, so coastal cities are included.
+const SOUTH = { type: 'Polygon', coordinates: [[[-19, 5], [-19, 26], [-13.2, 27], [-13.2, 29], [-10, 30.5], [-10, 33.5], [-6.5, 35.85], [-2, 35.7], [0, 36.3], [3, 37.1], [9.8, 37.6], [11.4, 37.2], [11.6, 34.5], [15.5, 33], [20, 33.4], [24, 33.2], [33, 32.2], [34.4, 33.6], [35.5, 35.9], [36.5, 35.9], [42, 37.1], [60, 37.1], [60, 5], [-19, 5]]] };
+const inEurope = ({ lat, lon }) => lon > EUROPE[0][0] && lon < EUROPE[1][0] && lat > EUROPE[0][1] && lat < EUROPE[1][1];
 const PAGE = 50;
 
 const $ = id => document.getElementById(id);
@@ -72,6 +76,9 @@ function toast(text) {
 // ---------- State ----------
 const places = new Map();
 const active = new Set();
+const COUNTRY_STORE = 'euro-guide-countries';
+const chosen = new Set((localStorage.getItem(COUNTRY_STORE) ?? '').split(' ').filter(c => COUNTRIES[c])); // empty means all countries
+let outlines = { type: 'FeatureCollection', features: [] };
 let showAll = false, moreLoaded, dataReady = false;
 let origin = null; // { lat, lon, kind: 'me' | 'point' }; null means the map centre
 let limit = PAGE, savedTab = 'want', searchKind = 'all', offlineClosed = false, locationDenied = false, shownPlace = null;
@@ -87,7 +94,7 @@ function readSaved() {
     return {};
   }
 }
-const backupText = () => JSON.stringify({ app: 'travel-map', saved }, (k, v) => k === 'key' ? undefined : v); // key is only the search text
+const backupText = () => JSON.stringify({ app: 'travel-map', saved }, (k, v) => k === 'key' || k === 'cc' ? undefined : v); // only for searching and filtering
 let saved = readSaved();
 function writeSaved() {
   try { localStorage.setItem(STORE, backupText()); return true; } catch {
@@ -108,12 +115,13 @@ function update(p, change) {
 
 // ---------- Data ----------
 async function load(file) {
-  const lists = await Promise.allSettled(COUNTRIES.map(c => getJson(`data/${c}/${file}.json`, 120)));
+  const lists = await Promise.allSettled(Object.keys(COUNTRIES).map(async cc => ({ cc, list: await getJson(`data/${cc}/${file}.json`, 120) })));
   const loaded = lists.filter(l => l.status === 'fulfilled');
   if (!loaded.length) throw lists[0].reason;
   if (loaded.length < lists.length) toast('Some countries could not be loaded. Reopen the app when you’re online.');
-  for (const { value } of loaded) for (const p of value) {
-    if (places.has(p.id)) continue; // cross-border trails are in both countries
+  for (const { value: { cc, list } } of loaded) for (const p of list) {
+    if (places.has(p.id)) { places.get(p.id).cc.add(cc); continue; } // cross-border trails are in both countries
+    p.cc = new Set([cc]);
     p.key = fold([p.n, p.e, p.we].filter(Boolean).join(' | '));
     places.set(p.id, p);
   }
@@ -128,7 +136,8 @@ async function setShowAll(on) {
   refresh();
 }
 const notableIds = new Set();
-const visible = p => (showAll || notableIds.has(p.id)) && (!active.size || active.has(p.c));
+const inChosen = p => !chosen.size || [...chosen].some(c => p.cc.has(c));
+const visible = p => inChosen(p) && (showAll || notableIds.has(p.id)) && (!active.size || active.has(p.c));
 const findPlace = id => places.get(id) ?? saved[id]?.place;
 
 // ---------- Wikipedia and trail routes ----------
@@ -172,7 +181,7 @@ let area = null;
 async function fetchAreas(path, params) {
   const q = new URLSearchParams({ format: 'jsonv2', 'accept-language': 'en', polygon_geojson: 1, polygon_threshold: 0.0005, ...params });
   const found = await getJson(`https://nominatim.openstreetmap.org/${path}?${q}`, 40); // whole countries can take a while
-  return found.filter(x => /^(boundary|place)$/.test(x.category)).map(x => {
+  return found.filter(x => /^(boundary|place)$/.test(x.category) && inEurope({ lat: +x.lat, lon: +x.lon })).map(x => {
     const [south, north, west, east] = x.boundingbox.map(Number);
     const width = distanceKm({ lat: south, lon: west }, { lat: north, lon: east });
     // About 15 m for a city, 450 m for a big country. Islands too small to draw at that scale are dropped.
@@ -196,7 +205,7 @@ async function findAreas(text) {
   }
   if (!same()) return;
   if (found.length === 1) { openArea(found[0]); return; }
-  if (!found.length) { toast(`No town, city or country called “${text.trim()}”.`); limit = PAGE; render(); return; }
+  if (!found.length) { toast(`No town, city or country in Europe called “${text.trim()}”.`); limit = PAGE; render(); return; }
   show('Which one?', backToResults(),
     h('ul', { class: 'list' }, found.map(a => h('li', { class: 'card', color: '#1b5e3b' },
       h('button', { class: 'open', type: 'button', onclick: () => openArea(a) }, h('span', { class: 'thumb' }, svg(ICONS.area)), h('span', {}, h('b', {}, a.name), h('span', { class: 'sub' }, a.detail)))))));
@@ -228,7 +237,8 @@ function renderArea() {
     h('p', { class: 'sub where' }, `${area.detail} · best known first`),
     list.length ? h('ul', { class: 'list' }, list.map(p => card(p, origin?.kind === 'me' ? origin : null)))
       : emptyState('No places here', 'Euro-Guide covers Germany, France, Switzerland and Austria so far. Inside them, try Show all or other categories.'),
-    moreButton(inside.length));
+    moreButton(inside.length),
+    chosen.size > 0 && h('p', { class: 'sub' }, `Only places in ${chosenNames().join(', ')} are shown.`), allCountries());
   loadThumbs(list);
 }
 
@@ -330,6 +340,35 @@ const moreButton = total => total > limit && h('button', { class: 'btn', style: 
 const showAllSwitch = () => h('label', { class: 'switch' }, 'Show all', h('input', { type: 'checkbox', role: 'switch', checked: showAll, onchange: e => setShowAll(e.target.checked) }));
 const scope = () => h('span', {}, showAll ? 'All places, including long treks' : 'Notable places and day hikes');
 
+// ---------- Countries ----------
+const chosenNames = () => [...chosen].map(c => COUNTRIES[c]);
+const allCountries = () => chosen.size > 0 && h('button', { class: 'btn', style: 'width:100%;margin-top:10px', type: 'button', onclick: () => { chooseCountries([]); render(); } }, 'Show all countries');
+function chooseCountries(list) {
+  chosen.clear();
+  for (const c of list) chosen.add(c);
+  try { localStorage.setItem(COUNTRY_STORE, [...chosen].join(' ')); } catch { /* the choice just is not remembered */ }
+  limit = PAGE;
+  drawChips(); drawPins(); drawFade(); fitCountries();
+}
+function fitCountries() {
+  const box = new LngLatBounds();
+  for (const f of outlines.features) if (chosen.has(f.properties.cc)) for (const c of f.geometry.coordinates.flat(2)) box.extend(c);
+  map.fitBounds(box.isEmpty() ? START_VIEW : box, { padding: padding() });
+}
+function renderCountries() {
+  const counts = {};
+  for (const id of notableIds) for (const c of places.get(id).cc) counts[c] = (counts[c] ?? 0) + 1;
+  const all = h('button', { class: 'btn', type: 'button', disabled: !chosen.size, onclick: () => { chooseCountries([]); renderCountries(); } }, 'All countries');
+  show('Countries',
+    h('p', { class: 'sub' }, 'Tick the countries you want to see. With none ticked, all are shown.'),
+    h('div', { class: 'facts countries' }, Object.entries(COUNTRIES).sort((a, b) => a[1].localeCompare(b[1])).map(([c, name]) => h('label', {},
+      h('input', { type: 'checkbox', checked: chosen.has(c), onchange: e => {
+        chooseCountries(e.target.checked ? [...chosen, c] : [...chosen].filter(x => x !== c));
+        all.disabled = !chosen.size;
+      } }), h('b', {}, name), h('span', { class: 'sub' }, `${(counts[c] ?? 0).toLocaleString('en')} places`)))),
+    h('div', { class: 'actions' }, all, h('button', { class: 'btn saved', type: 'button', onclick: () => { location.hash = ''; } }, 'Done')));
+}
+
 function renderNearby() {
   const c = map.getCenter();
   const from = origin ?? { lat: c.lat, lon: c.lng };
@@ -343,7 +382,7 @@ function renderNearby() {
     h('p', { class: 'sub where' }, `Within 25 km of ${where}`),
     origin && h('button', { class: 'btn', style: 'margin-bottom:10px', type: 'button', onclick: () => setOrigin(null) }, 'Use map centre instead'),
     list.length ? h('ul', { class: 'list' }, list.map(p => card(p, from)))
-      : emptyState('Nothing here yet', 'Move the map, choose other categories, or turn on Show all.'),
+      : emptyState('Nothing here yet', 'Move the map, choose other categories, or turn on Show all.', allCountries()),
     moreButton(near.length));
   if (isWide() || panel.dataset.size !== 'peek') loadThumbs(list);
 }
@@ -352,7 +391,7 @@ function renderSearch(text) {
   const queries = foldQuery(text).filter(Boolean);
   const hits = [];
   for (const p of places.values()) {
-    if (!showAll && !notableIds.has(p.id)) continue;
+    if (!showAll && !notableIds.has(p.id) || !inChosen(p)) continue;
     const at = Math.max(0, ...queries.map(q => p.key.startsWith(q) ? 2 : p.key.includes(q) ? 1 : 0));
     if (at) hits.push([at * 40 + (p.r ?? 0), p]);
   }
@@ -367,7 +406,7 @@ function renderSearch(text) {
     h('button', { class: 'btn area-find', type: 'button', onclick: () => findAreas(text) }, svg(ICONS.area), h('span', {}, `Show “${text.trim()}” as a town, city or country`)),
     list.length ? h('ul', { class: 'list' }, list.map(p => card(p, origin)))
       : emptyState('No results found', `Nothing matches “${text.trim()}”. Try another spelling, the local name, or a town.`),
-    moreButton(shown.length), all);
+    moreButton(shown.length), all, allCountries());
   loadThumbs(list);
 }
 
@@ -573,6 +612,7 @@ async function baseStyle() {
     const style = await getJson(`https://tiles.openfreemap.org/styles/${dark.matches ? 'dark' : 'liberty'}`);
     style.layers = style.layers.filter(l => !l.id.startsWith('poi_')); // our pins replace the map's own
     const land = style.layers.find(l => l.id === 'background');
+    for (const l of style.layers) if (l['source-layer'] === 'place' && l.filter) l.filter = ['all', l.filter, ['!', ['within', SOUTH]]];
     if (land && !dark.matches) land.paint = { 'background-color': '#e4f1d8' };
     // Country borders are faint in both styles, so draw our own in their place: a crisp line over a soft band.
     const own = /^boundary_(2$|country)/, at = style.layers.findIndex(l => own.test(l.id));
@@ -587,7 +627,7 @@ async function baseStyle() {
     return style;
   } catch { return blank(); }
 }
-const map = new MapView({ container: 'map', style: blank(), bounds: START_VIEW, fitBoundsOptions: { padding: 20 }, attributionControl: { compact: true, customAttribution: '© OpenStreetMap contributors' }, dragRotate: false, pitchWithRotate: false });
+const map = new MapView({ container: 'map', style: blank(), bounds: START_VIEW, fitBoundsOptions: { padding: 20 }, maxBounds: isWide() ? EUROPE : [[EUROPE[0][0], 8], EUROPE[1]], /* phones need room to lift a place above the panel */ renderWorldCopies: false, attributionControl: { compact: true, customAttribution: '© OpenStreetMap contributors' }, dragRotate: false, pitchWithRotate: false });
 map.touchZoomRotate.disableRotation();
 map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
 
@@ -609,6 +649,11 @@ async function applyStyle() {
   // The tm- prefix avoids the base map's own icons, which include "castle" and "museum".
   await Promise.all([...Object.entries(CATS).map(([c, [, , color, icon]]) => pinImage(`tm-${c}`, color, '#fff', icon)),
     pinImage('tm-saved', '#fff', '#f5a800', ICONS.star, '#f5a800'), pinImage('tm-visited', '#c9cdca', '#3f4a44', ICONS.check)]);
+  map.addSource('outlines', { type: 'geojson', data: outlines });
+  // Outside Europe the map is blank; countries that are not chosen are greyed. Close up it clears, so streets across a border stay readable.
+  map.addLayer({ id: 'fade', type: 'fill', source: 'outlines', paint: { 'fill-color': dark.matches ? '#101211' : '#e6e8e5', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 7, ['case', ['get', 'eu'], .75, 1], 10, 0] } });
+  if (dark.matches) map.addLayer({ id: 'lit', type: 'fill', source: 'outlines', filter: ['literal', false], paint: { 'fill-color': '#4f9a70', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 7, .3, 10, 0] } }); // greying hardly shows on a dark map
+  drawFade();
   map.addSource('area', { type: 'geojson', data: collection([]) });
   const areaColor = dark.matches ? '#7bd3a0' : '#1b5e3b';
   map.addLayer({ id: 'area-fill', type: 'fill', source: 'area', paint: { 'fill-color': areaColor, 'fill-opacity': .12 } });
@@ -629,6 +674,12 @@ async function applyStyle() {
   drawPins();
 }
 let mapReady = false, route = collection([]);
+function drawFade() {
+  if (!map.getLayer('fade')) return;
+  const picked = ['in', ['get', 'cc'], ['literal', [...chosen]]];
+  map.setFilter('fade', chosen.size ? ['!', picked] : ['!', ['get', 'eu']]);
+  if (map.getLayer('lit')) map.setFilter('lit', picked);
+}
 
 function drawPins() {
   if (!mapReady) return;
@@ -651,7 +702,7 @@ function drawRoute(lines) {
 }
 // easeTo would remember padding and fitBounds would then add it twice, so centring uses an offset.
 const centreOffset = () => isWide() ? [0, 0] : [0, (padding().top - padding().bottom) / 2];
-const padding = () => isWide() ? 60 : { top: 130, left: 30, right: 30, bottom: Math.round(innerHeight * (panel.dataset.size === 'peek' ? 0.12 : 0.5)) };
+const padding = () => isWide() ? 60 : { top: Math.min(130, innerHeight * .2), left: 30, right: 30, bottom: Math.round(innerHeight * (panel.dataset.size === 'peek' ? .12 : .55)) };
 
 map.on('click', async e => {
   if (!mapReady) return;
@@ -698,6 +749,7 @@ $('near').addEventListener('click', () => {
     locationDenied = false;
     $('search').value = '';
     location.hash = '';
+    if (!inEurope(me)) { toast('You’re outside Europe. Tap the map to see what’s near a place.'); setOrigin(null); return; }
     setOrigin(me);
     map.easeTo({ center: [me.lon, me.lat], zoom: 11, offset: centreOffset() });
   }, () => { toast(''); failed(); });
@@ -706,7 +758,9 @@ $('near').addEventListener('click', () => {
 // ---------- Navigation ----------
 function drawChips() {
   const scroll = $('chips').scrollLeft;
-  $('chips').replaceChildren(...Object.entries(CATS).map(([c, [label, , color, icon]]) =>
+  const [name, ...others] = chosenNames();
+  $('chips').replaceChildren(h('button', { class: 'chip', type: 'button', 'aria-pressed': String(chosen.size > 0), 'aria-label': `Countries: ${chosenNames().join(', ') || 'all'}`, color: '#1b5e3b', onclick: () => { location.hash = location.hash === '#countries' ? '' : 'countries'; } },
+    svg(ICONS.globe), !name ? 'All countries' : others.length ? `${name} + ${others.length}` : name), ...Object.entries(CATS).map(([c, [label, , color, icon]]) =>
     h('button', { class: 'chip', type: 'button', 'aria-pressed': String(active.has(c)), color, onclick: () => { if (!active.delete(c)) active.add(c); refresh(); } }, svg(icon), label)));
   $('chips').scrollLeft = scroll;
 }
@@ -728,6 +782,7 @@ function render() {
   if (shownPlace) return going ? renderGo(shownPlace) : renderPlace(shownPlace);
   if (onSaved) return renderSaved();
   if (!dataReady) return;
+  if (location.hash === '#countries') return renderCountries();
   if (locationDenied) return renderLocationHelp();
   if (area) return renderArea();
   if ($('search').value.trim().length > 1) return renderSearch($('search').value);
@@ -760,7 +815,7 @@ async function navigate() {
   area = next;
   drawArea();
   if (newArea) limit = PAGE;
-  if (!id) cameFrom = location.hash;
+  if (!id) cameFrom = location.hash === '#countries' ? '' : location.hash;
   const changed = shownPlace !== (p || null) || going !== (view === 'go');
   going = view === 'go';
   shownPlace = p || null;
@@ -772,7 +827,8 @@ async function navigate() {
   } else if (area) {
     setSize('half');
     if (newArea) map.fitBounds(area.box, { padding: padding() });
-  } else if (location.hash === '#saved' || $('search').value) setSize('full');
+  } else if (location.hash === '#countries') setSize('half');
+  else if (location.hash === '#saved' || $('search').value) setSize('full');
   else if (panel.dataset.size === 'full') setSize('half');
   drawPins();
   content.scrollTop = 0;
@@ -824,6 +880,9 @@ async function start() {
   for (const id of places.keys()) notableIds.add(id);
   dataReady = true;
   navigate();
+  try { outlines = await getJson('data/outlines.json'); } catch { return; } // the filter still works, only the fading is missing
+  map.getSource('outlines')?.setData(outlines);
+  if (chosen.size && !location.hash && !origin) fitCountries();
 }
 setSize('peek');
 drawChips();

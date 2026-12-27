@@ -9,6 +9,7 @@ A free map for finding castles, museums, lakes, viewpoints and day hikes in **Ge
 ## What you can do
 
 - **See what's nearby.** Tap **Near me**, or tap anywhere on the map, to list places within 25 km.
+- **Choose your countries.** Tap **All countries** and tick the ones you want; the rest turn grey.
 - **Choose what to show:** castles, museums, churches, lakes, viewpoints, landmarks or trails.
 - **Search for a place, town or country.** Press Enter to outline a town or country on the map and list the sights inside it.
 - **Read about a place,** with a photo and description from Wikipedia, and opening hours where they are known.
@@ -60,6 +61,7 @@ npm test
 | `lib.js` | Small helpers, tested in `lib.test.js` |
 | `sw.js` | Offline use |
 | `scripts/fetch-data.js` | Builds the place lists and trail routes in `data/` |
+| `scripts/fetch-outlines.js` | Builds the country shapes used to grey out countries |
 
 **Refresh the data:** delete `.cache/`, then run `npm run data -- de`, and the same with `fr`, `ch` and `at`. The free servers are often busy; run it again to resume. Routes already in `data/routes/` are kept, so delete them first to refresh those too.
 
@@ -75,5 +77,6 @@ npm test
   - [Louvre](https://commons.wikimedia.org/wiki/File:Louvre_Museum_Wikimedia_Commons.jpg) by Benh Lieu Song, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
   - [Fondation Cartier](https://en.wikipedia.org/wiki/File:Fondation_Cartier_pour_l%27Art_Contemporain.jpg) by Rui Ornelas, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)
 - **Map:** [MapLibre](https://maplibre.org) (BSD-3-Clause, see `vendor/`), [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://www.openmaptiles.org).
+- **Country shapes:** [Natural Earth](https://www.naturalearthdata.com) (public domain).
 - **Town search:** [Nominatim](https://nominatim.org).
 - **Directions:** [FOSSGIS routing service](https://routing.openstreetmap.de/about.html).
