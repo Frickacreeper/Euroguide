@@ -1,4 +1,4 @@
-// Downloads one country's sights and trails into data/. Run: npm run data -- de (or fr, ch)
+// Downloads one country's sights and trails into data/. Run: npm run data -- de (or fr, ch, at)
 // Raw replies are kept in .cache/ so a failed run can resume; delete that folder for a full refresh.
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { distanceKm, fold, parseKm, safeUrl, simplify } from '../lib.js';
@@ -8,6 +8,7 @@ const COUNTRIES = { // OpenStreetMap area, and the Wikipedia languages used when
   de: { area: 3600051477, langs: ['de'] },
   fr: { area: 3601403916, langs: ['fr'] }, // mainland France and Corsica
   ch: { area: 3600051701, langs: ['de', 'fr', 'it'] },
+  at: { area: 3600016239, langs: ['de'] },
 };
 // Another public server can be used when the main one is down: OVERPASS=https://overpass.private.coffee/api/interpreter
 const OVERPASS = process.env.OVERPASS ?? 'https://overpass-api.de/api/interpreter';
@@ -70,8 +71,8 @@ const queries = [
   ['landmark', 'landmarks', '(nwr(area.a)[tourism=attraction][name][!attraction][!zoo];nwr(area.a)[historic=monument][name][wikidata];);'],
   ['trail', 'trails-major', 'rel(area.a)[route=hiking][name][network~"^(iwn|nwn|rwn)$"];'],
   ['trail', 'trails-local', 'rel(area.a)[route=hiking][name][network!~"^(iwn|nwn|rwn)$"];'],
-  // Only the famous ones of these two are kept (see FAMOUS), or thousands of minor peaks and chapels would bury them.
-  ['landmark', 'nature', '(nwr(area.a)[natural~"^(peak|saddle|glacier|volcano|mountain_range|gorge|arch|cave_entrance|cliff)$"][name][wikidata];nwr(area.a)[waterway=waterfall][name][wikidata];nwr(area.a)[man_made=bridge][name][wikidata];way(area.a)[bridge=viaduct][name][wikidata];);'],
+  // Only the famous ones of these two are kept (see FAMOUS), or thousands of minor peaks, funfair rides and chapels would bury them.
+  ['landmark', 'nature', '(nwr(area.a)[natural~"^(peak|saddle|glacier|volcano|mountain_range|gorge|arch|cave_entrance|cliff)$"][name][wikidata];nwr(area.a)[waterway=waterfall][name][wikidata];nwr(area.a)[man_made=bridge][name][wikidata];way(area.a)[bridge=viaduct][name][wikidata];nwr(area.a)[attraction][name][wikidata];);'],
   ['church', 'churches-wikidata', 'nwr(area.a)[amenity=place_of_worship][religion=christian][name][wikidata][!wikipedia];'],
 ];
 const FAMOUS = { nature: 20, 'churches-wikidata': 4 }; // Wikipedia language editions needed
@@ -129,7 +130,7 @@ const DAY_KM = 25;
 const plain = text => fold(text.replace(/\(.*?\)|\[.*?\]/g, '')).replace(/[^a-z0-9]/g, '');
 // Via ferratas are climbs that need safety gear, not walks.
 const CLIMB = /klettersteig|via ferrata/i;
-const PIECE = /etappe|étape|abschnitt|teilst|deeltraject|tronçon|section|variante|alternativ|verbindung|zuweg|zustieg|liaison|\[|\(.* [-–] .*\)/i;
+const PIECE = /\bpart\b|long distance path|etappe|étape|abschnitt|teilst|deeltraject|tronçon|section|variante|alternativ|verbindung|zuweg|zustieg|liaison|\[|\(.* [-–] .*\)/i;
 const sharing = new Map(), sameName = new Map();
 for (const e of trails) if (qid(e.tags)) {
   const q = qid(e.tags), twin = q + plain(e.tags.name);
@@ -143,7 +144,7 @@ function aboutIt(t) {
   return articles(t).map(plain).some(x => x === name || [...own].some((_, i) => /^\S{5}$/.test(own.slice(i, i + 5)) && x.includes(own.slice(i, i + 5))));
 }
 function knownDayHike({ id, tags: t }) {
-  if (PIECE.test(t.name) || CLIMB.test(t.name) || t.sac_scale?.includes('alpine')) return false;
+  if (alpine.has(id) || PIECE.test(t.name) || CLIMB.test(t.name) || t.sac_scale?.includes('alpine')) return false;
   const name = plain(t.name);
   const exact = articles(t).map(plain).includes(name) && sameName.get(qid(t) + name) === 1; // several with one name are stages
   if (!exact && !(aboutIt(t) && sharing.get(qid(t)) === 1)) return false;
@@ -151,8 +152,25 @@ function knownDayHike({ id, tags: t }) {
   return lengths.length > 0 && Math.max(...lengths) <= DAY_KM && !(mapped < 0.5);
 }
 
+// Most high-alpine routes have no difficulty tag, but the article's introduction says so.
+const ALPINE = /hochalpin|alpiner höhenweg|high[- ]alpine|haute montagne|alta montagna|klettersteig|via ferrata/i;
+const alpine = new Set();
+async function findAlpine(hikes) {
+  const titles = [['en', w => w?.we], ...country.langs.map((lang, n) => [lang, w => w?.local?.[n]])];
+  for (const [lang, titleOf] of titles) {
+    const list = hikes.filter(e => titleOf(wiki.get(qid(e.tags))));
+    for (let i = 0; i < list.length; i += 20) {
+      const batch = list.slice(i, i + 20), name = e => titleOf(wiki.get(qid(e.tags)));
+      const { query } = await post(`https://${lang}.wikipedia.org/w/api.php`, { action: 'query', format: 'json', formatversion: 2, prop: 'extracts', exintro: 1, explaintext: 1, exlimit: 20, titles: batch.map(name).join('|') });
+      const intro = new Map(query.pages.map(p => [p.title, p.extract]));
+      for (const e of batch) if (ALPINE.test(intro.get(name(e)))) { alpine.add(e.id); console.log('too alpine for a day hike:', e.tags.name); }
+    }
+  }
+}
+
 async function writeLists() {
   for (const e of trails) if (articles(e.tags).length) kmOf.set(e.id, await mappedKm(e.id));
+  await findAlpine(trails.filter(knownDayHike));
   const seen = new Set(), notable = [], rest = [];
   let noPosition = 0;
   queries.forEach(([c, source], i) => {

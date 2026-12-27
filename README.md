@@ -1,6 +1,6 @@
 # Euro-Guide
 
-A free map for finding castles, museums, lakes, viewpoints and day hikes in **Germany, France and Switzerland**. It works on phones and computers, with no account and no ads.
+A free map for finding castles, museums, lakes, viewpoints and day hikes in **Germany, France, Switzerland and Austria**. It works on phones and computers, with no account and no ads.
 
 ### [Open Euro-Guide](https://frickacreeper.github.io/Euroguide/)
 
@@ -16,7 +16,7 @@ A free map for finding castles, museums, lakes, viewpoints and day hikes in **Ge
 - **Get directions** for walking, cycling or driving, with written steps.
 - **Save places,** mark them as visited and add your own notes.
 
-About 33,000 well-known places are shown at first, including day hikes of up to 25 km. Turn on **Show all** for about 155,000 more, including long-distance trails.
+About 37,000 well-known places are shown at first, including day hikes of up to 25 km. Turn on **Show all** for about 171,000 more, including long-distance trails.
 
 ## Put it on your phone
 
@@ -61,7 +61,7 @@ npm test
 | `sw.js` | Offline use |
 | `scripts/fetch-data.js` | Builds the place lists and trail routes in `data/` |
 
-**Refresh the data:** delete `.cache/`, then run `npm run data -- de`, and the same with `fr` and `ch`. The free servers are often busy; run it again to resume. Routes already in `data/routes/` are kept, so delete them first to refresh those too.
+**Refresh the data:** delete `.cache/`, then run `npm run data -- de`, and the same with `fr`, `ch` and `at`. The free servers are often busy; run it again to resume. Routes already in `data/routes/` are kept, so delete them first to refresh those too.
 
 **Add a country:** add it to `COUNTRIES` in `scripts/fetch-data.js` and run the script with its code. Then add it to `COUNTRIES` in `app.js` and to the file list in `sw.js`, and update the start view, search area and wording.
 
