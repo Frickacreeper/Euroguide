@@ -1,7 +1,7 @@
 {
   "name": "Euro-Guide",
   "short_name": "Euro-Guide",
-  "description": "Sights and hiking trails in Germany, France, Switzerland and Austria",
+  "description": "Sights and hiking trails in Germany, France, Switzerland, Austria and Spain",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#f8faf8",

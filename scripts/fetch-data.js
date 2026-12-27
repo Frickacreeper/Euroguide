@@ -1,4 +1,4 @@
-// Downloads one country's sights and trails into data/. Run: npm run data -- de (or fr, ch, at)
+// Downloads one country's sights and trails into data/. Run: npm run data -- de (or fr, ch, at, es)
 // Raw replies are kept in .cache/ so a failed run can resume; delete that folder for a full refresh.
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { distanceKm, fold, parseKm, safeUrl, simplify } from '../lib.js';
@@ -9,12 +9,13 @@ const COUNTRIES = { // OpenStreetMap area, and the Wikipedia languages used when
   fr: { area: 3601403916, langs: ['fr'] }, // mainland France and Corsica
   ch: { area: 3600051701, langs: ['de', 'fr', 'it'] },
   at: { area: 3600016239, langs: ['de'] },
+  es: { area: 3601311341, langs: ['es', 'ca'] }, // with the Balearic and Canary Islands
 };
 // Another public server can be used when the main one is down: OVERPASS=https://overpass.private.coffee/api/interpreter
 const OVERPASS = process.env.OVERPASS ?? 'https://overpass-api.de/api/interpreter';
 const code = process.argv[2], country = COUNTRIES[code];
 if (!country) throw new Error(`Choose a country: ${Object.keys(COUNTRIES).join(', ')}`);
-const field = lang => `w${lang[0]}`; // the app reads local article titles from wd, wf and wi
+const field = lang => lang === 'es' ? 'ws' : `w${lang[0]}`; // the app reads local article titles from wd, wf, wi, ws and wc; we is English
 const cache = new URL(`.cache/${code}/`, root);
 await mkdir(cache, { recursive: true });
 await mkdir(new URL(`data/${code}/`, root), { recursive: true });
@@ -129,8 +130,8 @@ const kmOf = new Map();
 const DAY_KM = 25;
 const plain = text => fold(text.replace(/\(.*?\)|\[.*?\]/g, '')).replace(/[^a-z0-9]/g, '');
 // Via ferratas are climbs that need safety gear, not walks.
-const CLIMB = /klettersteig|via ferrata/i;
-const PIECE = /\bpart\b|long distance path|etappe|étape|abschnitt|teilst|deeltraject|tronçon|section|variante|alternativ|verbindung|zuweg|zustieg|liaison|\[|\(.* [-–] .*\)/i;
+const CLIMB = /klettersteig|v[ií]a ferrata/i;
+const PIECE = /\bpart\b|long distance path|etappe|étape|abschnitt|teilst|deeltraject|tronçon|etapa|tramo|\btram\b|enlace|enllaç|section|variante|alternativ|verbindung|zuweg|zustieg|liaison|\[|\(.* [-–] .*\)/i;
 const sharing = new Map(), sameName = new Map();
 for (const e of trails) if (qid(e.tags)) {
   const q = qid(e.tags), twin = q + plain(e.tags.name);
@@ -138,7 +139,7 @@ for (const e of trails) if (qid(e.tags)) {
   sameName.set(twin, (sameName.get(twin) ?? 0) + 1);
 }
 // Does the article share a distinctive part of the name? If not it is about something else, such as the nearest town.
-const GENERIC = /wander|rund|weg|pfad|steig|tour|sentier|chemin|randonnee|circuit/g;
+const GENERIC = /wander|rund|weg|pfad|steig|tour|sentier|chemin|randonnee|circuit|sendero|senda|camino|cami|ruta/g;
 function aboutIt(t) {
   const name = plain(t.name), own = name.replace(GENERIC, ' ');
   return articles(t).map(plain).some(x => x === name || [...own].some((_, i) => /^\S{5}$/.test(own.slice(i, i + 5)) && x.includes(own.slice(i, i + 5))));
@@ -153,7 +154,7 @@ function knownDayHike({ id, tags: t }) {
 }
 
 // Most high-alpine routes have no difficulty tag, but the article's introduction says so.
-const ALPINE = /hochalpin|alpiner höhenweg|high[- ]alpine|haute montagne|alta montagna|klettersteig|via ferrata/i;
+const ALPINE = /hochalpin|alpiner höhenweg|high[- ]alpine|haute montagne|alta montagna|alta montaña|alta muntanya|klettersteig|v[ií]a ferrata/i;
 const alpine = new Set();
 async function findAlpine(hikes) {
   const titles = [['en', w => w?.we], ...country.langs.map((lang, n) => [lang, w => w?.local?.[n]])];
