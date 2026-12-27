@@ -1,18 +1,19 @@
-// Downloads one country's sights and trails into data/. Run: npm run data -- de (or fr)
+// Downloads one country's sights and trails into data/. Run: npm run data -- de (or fr, ch)
 // Raw replies are kept in .cache/ so a failed run can resume; delete that folder for a full refresh.
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { distanceKm, fold, parseKm, safeUrl, simplify } from '../lib.js';
 
 const root = new URL('../', import.meta.url);
-const COUNTRIES = { // OpenStreetMap area, and the Wikipedia language used when there is no English article
-  de: { area: 3600051477, lang: 'de' },
-  fr: { area: 3601403916, lang: 'fr' }, // mainland France and Corsica
+const COUNTRIES = { // OpenStreetMap area, and the Wikipedia languages used when there is no English article
+  de: { area: 3600051477, langs: ['de'] },
+  fr: { area: 3601403916, langs: ['fr'] }, // mainland France and Corsica
+  ch: { area: 3600051701, langs: ['de', 'fr', 'it'] },
 };
 // Another public server can be used when the main one is down: OVERPASS=https://overpass.private.coffee/api/interpreter
 const OVERPASS = process.env.OVERPASS ?? 'https://overpass-api.de/api/interpreter';
 const code = process.argv[2], country = COUNTRIES[code];
 if (!country) throw new Error(`Choose a country: ${Object.keys(COUNTRIES).join(', ')}`);
-const localTitle = `w${code[0]}`; // field holding the local article title: wd, wf
+const field = lang => `w${lang[0]}`; // the app reads local article titles from wd, wf and wi
 const cache = new URL(`.cache/${code}/`, root);
 await mkdir(cache, { recursive: true });
 await mkdir(new URL(`data/${code}/`, root), { recursive: true });
@@ -69,7 +70,11 @@ const queries = [
   ['landmark', 'landmarks', '(nwr(area.a)[tourism=attraction][name][!attraction][!zoo];nwr(area.a)[historic=monument][name][wikidata];);'],
   ['trail', 'trails-major', 'rel(area.a)[route=hiking][name][network~"^(iwn|nwn|rwn)$"];'],
   ['trail', 'trails-local', 'rel(area.a)[route=hiking][name][network!~"^(iwn|nwn|rwn)$"];'],
+  // Only the famous ones of these two are kept (see FAMOUS), or thousands of minor peaks and chapels would bury them.
+  ['landmark', 'nature', '(nwr(area.a)[natural~"^(peak|saddle|glacier|volcano|mountain_range|gorge|arch|cave_entrance|cliff)$"][name][wikidata];nwr(area.a)[waterway=waterfall][name][wikidata];nwr(area.a)[man_made=bridge][name][wikidata];way(area.a)[bridge=viaduct][name][wikidata];);'],
+  ['church', 'churches-wikidata', 'nwr(area.a)[amenity=place_of_worship][religion=christian][name][wikidata][!wikipedia];'],
 ];
+const FAMOUS = { nature: 20, 'churches-wikidata': 4 }; // Wikipedia language editions needed
 const replies = await pool(queries.map(([, name, q]) => overpass(name, q)), 2);
 
 // Long trails made of stages have no centre of their own: use the stage nearest the middle.
@@ -87,25 +92,25 @@ if (orphans.length) {
 }
 
 const qid = t => /^Q\d+/.exec(t.wikidata ?? '')?.[0];
-const ids = [...new Set(replies.flatMap(r => r.elements.map(e => qid(e.tags))).filter(Boolean))].sort();
-const chunks = [];
-for (let i = 0; i < ids.length; i += 400) chunks.push(ids.slice(i, i + 400));
+const idsOf = list => [...new Set(list.flatMap(r => r.elements.map(e => qid(e.tags))).filter(Boolean))].sort();
+const ids = idsOf(replies.slice(0, 8)), known = new Set(ids), extra = idsOf(replies.slice(8)).filter(q => !known.has(q)), chunks = [];
+for (const list of [ids, extra]) for (let i = 0; i < list.length; i += 400) chunks.push(list.slice(i, i + 400));
 const wiki = new Map();
 const facts = await pool(chunks.map((c, i) => () => cached(`wikidata-geo-${i}-${c[0]}`, () => post('https://query.wikidata.org/sparql', {
   format: 'json',
-  query: `SELECT ?i ?n ?en ?we ?wd ?geo { VALUES ?i {${c.map(q => `wd:${q}`).join(' ')}} ?i wikibase:sitelinks ?n. BIND(EXISTS { ?i wdt:P625 [] } AS ?geo)
+  query: `SELECT ?i ?n ?en ?we ${country.langs.map((_, n) => `?wd${n || ''}`).join(' ')} ?geo { VALUES ?i {${c.map(q => `wd:${q}`).join(' ')}} ?i wikibase:sitelinks ?n. BIND(EXISTS { ?i wdt:P625 [] } AS ?geo)
     OPTIONAL { ?i rdfs:label ?en. FILTER(LANG(?en)="en") }
     OPTIONAL { ?we schema:about ?i; schema:isPartOf <https://en.wikipedia.org/>. }
-    OPTIONAL { ?wd schema:about ?i; schema:isPartOf <https://${country.lang}.wikipedia.org/>. } }`,
+    ${country.langs.map((lang, n) => `OPTIONAL { ?wd${n || ''} schema:about ?i; schema:isPartOf <https://${lang}.wikipedia.org/>. }`).join('\n    ')} }`,
 }))), 3);
 const title = v => v && decodeURIComponent(v.value.split('/wiki/')[1]).replace(/_/g, ' ');
 for (const f of facts) for (const b of f.results.bindings)
-  wiki.set(b.i.value.split('/').pop(), { r: +b.n.value, e: b.en?.value, we: title(b.we), wd: title(b.wd), geo: b.geo.value === 'true' });
+  wiki.set(b.i.value.split('/').pop(), { r: +b.n.value, e: b.en?.value, we: title(b.we), local: country.langs.map((_, n) => title(b[`wd${n || ''}`])), geo: b.geo.value === 'true' });
 
 // Known trails have a Wikipedia article. Their routes ship with the app, because the live route service is often busy.
 // Files already in data/routes/ are kept, so a stopped run resumes; delete them to refresh the routes.
 // shortcut: follows stages one level deep; deeper trails fall back to the live service in the app
-const articles = t => { const w = wiki.get(qid(t)); return [w?.we, w?.wd].filter(Boolean); };
+const articles = t => { const w = wiki.get(qid(t)); return [w?.we, ...(w?.local ?? [])].filter(Boolean); };
 const routeDir = new URL('data/routes/', root);
 await mkdir(routeDir, { recursive: true });
 const have = new Set(await readdir(routeDir));
@@ -125,15 +130,23 @@ const plain = text => fold(text.replace(/\(.*?\)|\[.*?\]/g, '')).replace(/[^a-z0
 // Via ferratas are climbs that need safety gear, not walks.
 const CLIMB = /klettersteig|via ferrata/i;
 const PIECE = /etappe|étape|abschnitt|teilst|deeltraject|tronçon|section|variante|alternativ|verbindung|zuweg|zustieg|liaison|\[|\(.* [-–] .*\)/i;
-const sharing = new Map();
-for (const e of trails) if (qid(e.tags)) sharing.set(qid(e.tags), (sharing.get(qid(e.tags)) ?? 0) + 1);
+const sharing = new Map(), sameName = new Map();
+for (const e of trails) if (qid(e.tags)) {
+  const q = qid(e.tags), twin = q + plain(e.tags.name);
+  sharing.set(q, (sharing.get(q) ?? 0) + 1);
+  sameName.set(twin, (sameName.get(twin) ?? 0) + 1);
+}
+// Does the article share a distinctive part of the name? If not it is about something else, such as the nearest town.
+const GENERIC = /wander|rund|weg|pfad|steig|tour|sentier|chemin|randonnee|circuit/g;
+function aboutIt(t) {
+  const name = plain(t.name), own = name.replace(GENERIC, ' ');
+  return articles(t).map(plain).some(x => x === name || [...own].some((_, i) => /^\S{5}$/.test(own.slice(i, i + 5)) && x.includes(own.slice(i, i + 5))));
+}
 function knownDayHike({ id, tags: t }) {
   if (PIECE.test(t.name) || CLIMB.test(t.name) || t.sac_scale?.includes('alpine')) return false;
-  // Without a matching name the article is about something else, such as the village the trail starts in.
-  const name = plain(t.name), titles = articles(t).map(plain).filter(Boolean);
-  const own = name.replace(/wander|rund|weg|pfad|steig|tour|sentier|chemin|randonnee|circuit/g, ' ');
-  const exact = titles.includes(name), similar = titles.some(x => [...own].some((_, i) => /^\S{5}$/.test(own.slice(i, i + 5)) && x.includes(own.slice(i, i + 5))));
-  if (!exact && !(similar && sharing.get(qid(t)) === 1)) return false;
+  const name = plain(t.name);
+  const exact = articles(t).map(plain).includes(name) && sameName.get(qid(t) + name) === 1; // several with one name are stages
+  if (!exact && !(aboutIt(t) && sharing.get(qid(t)) === 1)) return false;
   const mapped = kmOf.get(id), lengths = [parseKm(t.distance), mapped].filter(Boolean);
   return lengths.length > 0 && Math.max(...lengths) <= DAY_KM && !(mapped < 0.5);
 }
@@ -142,7 +155,7 @@ async function writeLists() {
   for (const e of trails) if (articles(e.tags).length) kmOf.set(e.id, await mappedKm(e.id));
   const seen = new Set(), notable = [], rest = [];
   let noPosition = 0;
-  queries.forEach(([c], i) => {
+  queries.forEach(([c, source], i) => {
     for (const e of replies[i].elements) {
       const t = e.tags, at = e.center ?? e;
       // Some places link to a topic ("museum", "common buzzard") instead of themselves; topics have no coordinates.
@@ -150,15 +163,18 @@ async function writeLists() {
       if (at.lat === undefined) { noPosition++; continue; }
       const id = e.type[0] + e.id;
       if (seen.has(id) || (c !== 'trail' && q && seen.has(q))) continue;
+      const w = wiki.get(q) ?? {};
+      if (FAMOUS[source] && !(w.r >= FAMOUS[source])) continue;
+      // Ranges such as the Alps are too big to be a sight; Pilatus (Q15265) is mapped as one but is a single mountain.
+      if (source === 'nature' && (!aboutIt(t) || t.natural === 'mountain_range' && q !== 'Q15265')) continue;
       seen.add(id);
       if (c !== 'trail' && q) seen.add(q);
-      const w = wiki.get(q) ?? {};
       // Trail stages share their parent trail's Wikipedia entry, so its title would hide the stage name.
       const english = c === 'trail' ? t['name:en'] : w.we ?? t['name:en'] ?? w.e;
       const p = {
         id, c, n: t.name.trim(), lat: +at.lat.toFixed(5), lon: +at.lon.toFixed(5),
         e: english && english !== t.name ? english : undefined,
-        we: w.we, [localTitle]: w.wd ?? new RegExp(`^${country.lang}:(.+)`).exec(t.wikipedia ?? '')?.[1], r: w.r,
+        we: w.we, ...Object.fromEntries(country.langs.map((lang, n) => [field(lang), w.local?.[n] ?? new RegExp(`^${lang}:(.+)`).exec(t.wikipedia ?? '')?.[1]])), r: w.r,
         h: t.opening_hours, u: safeUrl(t.website ?? t['contact:website'] ?? ''),
         // Some sections carry the length of the whole trek; then the app shows the mapped length instead.
         d: c === 'trail' && !(parseKm(t.distance) > 2 * kmOf.get(e.id)) ? parseKm(t.distance) : undefined,
@@ -172,7 +188,7 @@ async function writeLists() {
   });
 
   for (const [name, list] of [['notable', notable], ['more', rest]]) {
-    if (list.length < 5000) throw new Error(`${name}: only ${list.length} places, keeping the old file`);
+    if (list.length < 1000) throw new Error(`${name}: only ${list.length} places, keeping the old file`);
     const text = JSON.stringify(list);
     await writeFile(new URL(`data/${code}/${name}.json`, root), text);
     const counts = {};
