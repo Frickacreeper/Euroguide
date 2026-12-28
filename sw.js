@@ -1,8 +1,12 @@
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'lib.js', 'manifest.webmanifest', 'icon-castle-192.png', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl-worker.js', 'vendor/maplibre-gl.css', 'vendor/jost-latin.woff2', 'vendor/jost-latin-ext.woff2', 'data/countries.json', 'data/de/notable.json', 'data/fr/notable.json', 'data/ch/notable.json', 'data/at/notable.json', 'data/es/notable.json', 'data/de/known.json', 'data/fr/known.json', 'data/ch/known.json', 'data/at/known.json', 'data/es/known.json'];
 
+// All or nothing: after a dropped connection the old version stays whole, instead of old and new files being mixed.
+const refresh = () => caches.open('app').then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'no-cache' }))));
+const own = new Set(SHELL.map(u => new URL(u, location).href));
+
 self.addEventListener('install', e => {
   self.skipWaiting();
-  e.waitUntil(caches.open('app').then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'no-cache' })))));
+  e.waitUntil(refresh());
 });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
@@ -19,6 +23,8 @@ self.addEventListener('fetch', e => {
 
   if (url.origin === location.origin) {
     // shortcut: opens from cache and updates in the background, so a new release shows on the second open; add versioned files if releases become frequent
+    if (request.mode === 'navigate') e.waitUntil(new Promise(r => setTimeout(r, 3000)).then(refresh).catch(() => {})); // the map goes first
+    if (own.has(url.origin + url.pathname)) { e.respondWith(caches.match(url.origin + url.pathname, { cacheName: 'app' }).then(hit => hit ?? fetch(request))); return; }
     const fresh = fetch(request, request.mode === 'navigate' ? {} : { cache: 'no-cache' }).then(r => { const copy = r.clone(); return store('app', request, copy).then(() => r); });
     e.respondWith(caches.match(request, { ignoreSearch: true }).then(hit => hit ?? fresh));
     e.waitUntil(fresh.catch(() => {}));

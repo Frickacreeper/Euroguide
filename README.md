@@ -23,7 +23,7 @@ About 45,000 well-known places are shown at first, including day hikes of up to 
 
 1. Open the [Euro-Guide link](https://frickacreeper.github.io/Euroguide/) on your phone.
 2. **Android (Chrome):** open the menu (⋮) and choose **Add to Home screen** or **Install app**.
-   **iPhone (Safari):** tap **Share**, then **Add to Home Screen**.
+   **iPhone (Safari):** tap **Share**, then **Add to Home Screen**. From then on, open it from the Home Screen: that app keeps its own saved places, separate from Safari.
 3. Open it once while you are online, so it can store the places on your phone.
 
 Updates arrive by themselves. A new version appears the second time you open the app.

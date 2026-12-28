@@ -75,7 +75,7 @@ const active = new Set();
 const COUNTRY_STORE = 'euro-guide-countries';
 const chosen = new Set((localStorage.getItem(COUNTRY_STORE) ?? '').split(' ').filter(c => COUNTRIES[c])); // empty means all countries
 let outlines = { type: 'FeatureCollection', features: [] };
-let showAll = false, moreLoaded, knownLoaded, dataReady = false;
+let showAll = false, knownLoaded, dataReady = false;
 let origin = null; // { lat, lon, kind: 'me' | 'point' }; null means the map centre
 let limit = PAGE, searchKind = 'all', offlineClosed = false, locationDenied = false, shownPlace = null;
 
@@ -110,31 +110,46 @@ function update(p, change) {
 }
 
 // ---------- Data ----------
-async function load(file) {
-  const get = cc => getJson(`data/${cc}/${file}.json`, 120);
-  const lists = await Promise.allSettled(Object.keys(COUNTRIES).map(async cc => ({ cc, list: await get(cc).catch(() => get(cc)) }))); // one retry, as mobile connections drop
-  const loaded = lists.filter(l => l.status === 'fulfilled');
-  if (!loaded.length) throw lists[0].reason;
-  if (loaded.length < lists.length) toast('Some countries could not be loaded. Reopen the app when you’re online.');
-  for (const { value: { cc, list } } of loaded) for (const p of list) {
-    if (file !== 'more') notableIds.add(p.id);
-    if (places.has(p.id)) { places.get(p.id).cc.add(cc); continue; } // cross-border trails are in both countries
-    p.cc = new Set([cc]);
-    p.key = fold([p.n, p.e, p.we].filter(Boolean).join(' | '));
-    places.set(p.id, p);
+const loads = {};
+function loadCountry(file, cc) {
+  const get = () => getJson(`data/${cc}/${file}.json`, 120), only = [cc]; // one list shared by all places of the country
+  return loads[file + cc] ??= get().catch(get).then(list => { // one retry, as mobile connections drop
+    for (const p of list) {
+      if (file !== 'more') notableIds.add(p.id);
+      const twin = places.get(p.id);
+      if (twin) { if (!twin.cc.includes(cc)) twin.cc = [...twin.cc, cc]; continue; } // cross-border trails are in both countries
+      p.cc = only;
+      places.set(p.id, p);
+    }
+  }).catch(e => { delete loads[file + cc]; throw e; });
+}
+async function load(file, countries = Object.keys(COUNTRIES)) {
+  const lists = await Promise.allSettled(countries.map(cc => loadCountry(file, cc)));
+  const failed = lists.filter(l => l.status === 'rejected');
+  if (failed.length === lists.length) throw failed[0].reason;
+  if (failed.length) toast('Some countries could not be loaded. Reopen the app when you’re online.');
+}
+const loadMore = () => load('more', chosen.size ? [...chosen] : undefined);
+const keyOf = p => p.key ??= fold([p.n, p.e, p.we].filter(Boolean).join(' | '));
+// Prepares the search text in small steps, so that the first search is quick and nothing freezes meanwhile.
+async function prepareSearch() {
+  let n = 0;
+  for (const p of places.values()) {
+    keyOf(p);
+    if (++n % 500 === 0) await new Promise(r => setTimeout(r, 4));
   }
 }
-const loadMore = () => moreLoaded ??= load('more').catch(e => { moreLoaded = undefined; throw e; });
 async function setShowAll(on) {
   if (on) {
     toast('Loading all places…');
     try { await loadMore(); if ($('toast').textContent === 'Loading all places…') toast(''); } catch { toast('Could not load all places. Check your connection.'); render(); return; }
   }
   showAll = on;
+  if (on && map.getZoom() < NEAR_ZOOM) toast('Zoom in to see the lesser-known places on the map.');
   refresh();
 }
 const notableIds = new Set();
-const inChosen = p => !chosen.size || [...chosen].some(c => p.cc.has(c));
+const inChosen = p => !chosen.size || p.cc.some(c => chosen.has(c));
 const visible = p => inChosen(p) && (showAll || notableIds.has(p.id)) && (!active.size || active.has(p.c));
 const findPlace = id => places.get(id) ?? saved[id]?.place;
 
@@ -241,7 +256,11 @@ function renderArea() {
 }
 
 const thumbs = new Map();
+let thumbRun;
 async function loadThumbs(list) {
+  const run = thumbRun = {};
+  await new Promise(r => setTimeout(r, 250)); // while the map is being dragged only the last list needs photos
+  if (run !== thumbRun) return;
   await Promise.all(['en', 'de', 'fr', 'it', 'es', 'ca'].map(async lang => {
     const want = list.filter(p => wikiOf(p)?.[0] === lang && !thumbs.has(p.id));
     for (let i = 0; i < want.length; i += 50) {
@@ -273,8 +292,10 @@ function photo(src) {
 const panel = $('panel'), content = $('content');
 const isWide = () => matchMedia('(min-width: 900px)').matches;
 function setSize(size) {
+  const opening = panel.dataset.size === 'peek' && size !== 'peek';
   panel.dataset.size = size;
   $('handle').setAttribute('aria-expanded', size !== 'peek');
+  if (opening && document.body.dataset.view === 'map' && !location.hash) render();
 }
 let drag;
 $('handle').addEventListener('pointerdown', e => {
@@ -284,7 +305,7 @@ $('handle').addEventListener('pointerdown', e => {
 });
 $('handle').addEventListener('pointermove', e => {
   if (!drag || Math.abs(e.clientY - drag.y) < 6 && !drag.moved) return;
-  drag.moved = true;
+  if (!drag.moved) { drag.moved = true; if (panel.dataset.size === 'peek') render(); }
   panel.classList.add('dragging');
   panel.style.setProperty('--h', `${Math.max(56, Math.min(innerHeight - 72, drag.h + drag.y - e.clientY))}px`);
 });
@@ -361,6 +382,8 @@ function chooseCountries(list) {
   try { localStorage.setItem(COUNTRY_STORE, [...chosen].join(' ')); } catch { /* the choice just is not remembered */ }
   limit = PAGE;
   drawChips(); drawPins(); drawFade(); fitCountries();
+  // A newly picked country may not have its lesser-known places yet.
+  if (showAll) loadMore().then(() => { drawPins(); if (location.hash !== '#countries') render(); }, () => toast('Could not load all places. Check your connection.'));
 }
 function fitCountries() {
   const box = new LngLatBounds();
@@ -378,25 +401,27 @@ function renderCountries() {
         chooseCountries(e.target.checked ? [...chosen, c] : [...chosen].filter(x => x !== c));
         all.disabled = !chosen.size;
       } }), h('b', {}, name), h('span', { class: 'sub' }, `${(counts[c] ?? 0).toLocaleString('en')} places`)))),
-    h('div', { class: 'actions' }, all, h('button', { class: 'btn saved', type: 'button', onclick: () => { location.hash = ''; } }, 'Done')));
+    h('div', { class: 'actions' }, all, h('button', { class: 'btn saved', type: 'button', onclick: () => back('') }, 'Done')));
 }
 
 function renderNearby() {
   const c = map.getCenter();
   const from = origin ?? { lat: c.lat, lon: c.lng };
   const near = [];
-  for (const p of places.values()) if (visible(p)) { const d = distanceKm(from, p); if (d <= 25) near.push([d, p]); }
+  for (const p of places.values()) if (Math.abs(p.lat - from.lat) < .23 && visible(p)) { const d = distanceKm(from, p); if (d <= 25) near.push([d, p]); } // .23° is just over 25 km
+  const title = `${near.length.toLocaleString('en')} place${near.length === 1 ? '' : 's'} nearby`;
+  if (!isWide() && panel.dataset.size === 'peek' && !drag?.moved) { show(title); return; } // the list is made when the panel opens
   near.sort((a, b) => a[0] - b[0]);
   const list = near.slice(0, limit).map(x => x[1]);
   const where = !origin ? 'the map centre' : origin.kind === 'me' ? 'you' : 'your chosen point';
-  show(`${near.length.toLocaleString('en')} place${near.length === 1 ? '' : 's'} nearby`,
+  show(title,
     h('div', { class: 'row-head' }, scope(), showAllSwitch()),
     h('p', { class: 'sub where' }, `Within 25 km of ${where}`),
     origin && h('button', { class: 'btn', style: 'margin-bottom:10px', type: 'button', onclick: () => setOrigin(null) }, 'Use map centre instead'),
     list.length ? h('ul', { class: 'list' }, list.map(p => card(p, from)))
       : emptyState('Nothing here yet', 'Move the map, choose other categories, or turn on Show all.', allCountries()),
     moreButton(near.length));
-  if (isWide() || panel.dataset.size !== 'peek') loadThumbs(list);
+  loadThumbs(list);
 }
 
 function renderSearch(text) {
@@ -404,7 +429,7 @@ function renderSearch(text) {
   const hits = [];
   for (const p of places.values()) {
     if (!showAll && !notableIds.has(p.id) || !inChosen(p)) continue;
-    const at = Math.max(0, ...queries.map(q => p.key.startsWith(q) ? 2 : p.key.includes(q) ? 1 : 0));
+    const at = Math.max(0, ...queries.map(q => keyOf(p).startsWith(q) ? 2 : p.key.includes(q) ? 1 : 0));
     if (at) hits.push([at * 40 + (p.r ?? 0), p]);
   }
   hits.sort((a, b) => b[0] - a[0]);
@@ -440,8 +465,11 @@ function renderSaved() {
   loadThumbs(all.map(s => s.place));
 }
 function exportBackup() {
-  const url = URL.createObjectURL(new Blob([backupText()], { type: 'application/json' }));
-  h('a', { href: url, download: `euro-guide-backup-${new Date().toISOString().slice(0, 10)}.json` }).click();
+  const file = new File([backupText()], `euro-guide-backup-${today()}.json`, { type: 'application/json' });
+  // An app on an iPhone's home screen cannot download files, but it can share them, for example to Files.
+  if (navigator.standalone && navigator.canShare?.({ files: [file] })) { navigator.share({ files: [file] }).catch(() => {}); return; }
+  const url = URL.createObjectURL(file);
+  h('a', { href: url, download: file.name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 $('import-file').addEventListener('change', async e => {
@@ -544,7 +572,16 @@ function noteBox(p) {
   return h('textarea', { id: 'note', placeholder: p.c === 'trail' ? 'Add a note (e.g. sections to hike, where to start)…' : 'Add a note (e.g. best time to visit, travel ideas)…', oninput: e => update(p, { note: e.target.value }) }, saved[p.id]?.note ?? '');
 }
 let cameFrom = '';
-const closePlace = () => { location.hash = cameFrom; };
+const closePlace = () => back(cameFrom);
+// Goes back in the browser's history when that is where the target is, so the phone's Back button does not reopen what was closed.
+const visits = [location.hash];
+function back(target) {
+  if (visits.length > 1 && visits.at(-2) === target.replace(/^#?(?=.)/, '#')) history.back(); else location.hash = target;
+}
+function dropHash() {
+  if (location.hash) history.replaceState(null, '', location.pathname);
+  visits[visits.length - 1] = '';
+}
 
 // ---------- Directions ----------
 const MODES = { foot: ['Walk', 'walking'], bike: ['Bike', 'bicycling'], car: ['Drive', 'driving'] };
@@ -582,7 +619,7 @@ function renderGo(p) {
   const google = new URLSearchParams({ api: 1, destination: `${p.lat},${p.lon}`, travelmode: MODES[mode][1], ...from?.kind === 'point' && { origin: `${from.lat},${from.lon}` } });
   const out = href => ({ href, target: '_blank', rel: 'noopener' });
   show('Directions', h('div', { class: 'detail', color: CATS[p.c][2] },
-    h('button', { class: 'back', type: 'button', onclick: () => { location.hash = `place/${p.id}`; } }, svg(ICONS.back), h('span', {}, 'Back to place')),
+    h('button', { class: 'back', type: 'button', onclick: () => back(`#place/${p.id}`) }, svg(ICONS.back), h('span', {}, 'Back to place')),
     h('div', { class: 'detail-info' },
       h('h1', {}, p.e ?? p.n),
       h('p', { class: 'sub' }, `From ${from?.kind === 'point' ? 'your chosen point' : 'your location'}. Tap the map to start somewhere else.`),
@@ -665,7 +702,7 @@ async function baseStyle() {
     return style;
   } catch { return blank(); }
 }
-const map = new MapView({ container: 'map', style: blank(), bounds: START_VIEW, fitBoundsOptions: { padding: 20 }, attributionControl: { compact: true, customAttribution: '© OpenStreetMap contributors' }, dragRotate: false, pitchWithRotate: false });
+const map = new MapView({ container: 'map', style: blank(), bounds: START_VIEW, fitBoundsOptions: { padding: 20 }, attributionControl: { compact: true, customAttribution: '© OpenStreetMap contributors' }, dragRotate: false, pitchWithRotate: false, touchPitch: false, pixelRatio: Math.min(devicePixelRatio, 2) /* sharper than this only costs memory and speed */ });
 map.touchZoomRotate.disableRotation();
 map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
 
@@ -708,6 +745,7 @@ async function applyStyle() {
   map.addLayer({ id: 'pins', type: 'symbol', source: 'places', filter: ['!', ['has', 'point_count']], layout: pin(['concat', 'tm-', ['get', 'c']], { 'symbol-sort-key': ['get', 'r'] }), paint: text });
   map.addLayer({ id: 'saved', type: 'symbol', source: 'saved', layout: pin(['get', 'icon']), paint: text });
   mapReady = true;
+  drawn = '';
   drawArea();
   drawPins();
 }
@@ -719,16 +757,34 @@ function drawFade() {
   if (map.getLayer('lit')) map.setFilter('lit', picked);
 }
 
+let drawn = ''; // what the map last grouped into pins: grouping tens of thousands of places is slow, so only do it when they change
+// With Show all on, lesser-known places are only put on the map around the view and from this zoom on: there are 200,000 of them.
+const NEAR_ZOOM = 9;
+let around = null; // [west, south, east, north], or null when zoomed out
+function lookAround() {
+  if (!showAll || map.getZoom() < NEAR_ZOOM) { around = null; return; }
+  const b = map.getBounds(), [w, s, e, n] = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+  if (around && w > around[0] && s > around[1] && e < around[2] && n < around[3]) return;
+  around = [w - (e - w) / 2, s - (n - s) / 2, e + (e - w) / 2, n + (n - s) / 2];
+}
+const onMap = p => visible(p) && (!showAll || notableIds.has(p.id) || around && p.lon > around[0] && p.lat > around[1] && p.lon < around[2] && p.lat < around[3]);
 function drawPins() {
   if (!mapReady) return;
-  const inSaved = location.hash === '#saved';
   const mine = Object.values(saved).filter(s => (s.want || s.visited) && (!going || s.place.id === shownPlace.id)); // directions show only their own place
-  const mineIds = new Set(mine.map(s => s.place.id));
-  const others = inSaved || going ? [] : [...places.values()].filter(p => visible(p) && !mineIds.has(p.id));
   // An opened place always gets its own pin, even when filters or clusters would hide it.
-  if (shownPlace && !mineIds.has(shownPlace.id)) mine.push({ place: shownPlace });
-  map.getSource('places').setData(collection(others.map(p => feature(p))));
-  map.getSource('saved').setData(collection(mine.map(s => feature(s.place, { visited: !!s.visited, icon: s.visited ? 'tm-visited' : s.want ? 'tm-saved' : `tm-${s.place.c}` }))));
+  if (shownPlace && !mine.some(s => s.place.id === shownPlace.id)) mine.push({ place: shownPlace });
+  lookAround();
+  const now = [showAll && around ? places.size : notableIds.size, around, ...active, ...chosen].join();
+  if (now !== drawn) {
+    drawn = now;
+    const list = [];
+    for (const p of places.values()) if (onMap(p)) list.push(feature(p));
+    map.getSource('places').setData(collection(list));
+  }
+  const others = location.hash === '#saved' || going ? 'none' : 'visible';
+  for (const l of ['clusters', 'pins']) map.setLayoutProperty(l, 'visibility', others);
+  map.setFilter('pins', ['!', ['any', ['has', 'point_count'], ['in', ['get', 'id'], ['literal', mine.map(s => s.place.id)]]]]);
+  map.getSource('saved').setData(collection(mine.map(s => feature(s.place, { icon: s.visited ? 'tm-visited' : s.want ? 'tm-saved' : `tm-${s.place.c}` }))));
 }
 function drawRoute(lines) {
   route = lines.length ? collection([{ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: lines } }]) : collection([]);
@@ -761,6 +817,7 @@ for (const l of ['pins', 'saved', 'clusters']) {
   map.on('mouseenter', l, () => { map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; });
 }
+map.on('moveend', () => { if (showAll) drawPins(); });
 map.on('moveend', () => { if (dataReady && !origin && !locationDenied && !location.hash && !$('search').value.trim()) { limit = PAGE; renderNearby(); } });
 dark.addEventListener('change', () => { mapReady = false; applyStyle(); });
 
@@ -774,13 +831,19 @@ function setOrigin(o) {
   content.scrollTop = 0;
   render();
 }
-const locate = () => new Promise((found, failed) => navigator.geolocation
-  ? navigator.geolocation.getCurrentPosition(({ coords }) => found({ lat: coords.latitude, lon: coords.longitude, kind: 'me' }), failed, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 })
-  : failed());
+const locate = () => new Promise((found, failed) => {
+  const ask = (options, otherwise) => navigator.geolocation.getCurrentPosition(({ coords }) => found({ lat: coords.latitude, lon: coords.longitude, kind: 'me' }), otherwise, options);
+  if (!navigator.geolocation) return failed();
+  // Indoors a precise position can take too long; a rough one is good enough then. Code 1 means permission was refused.
+  ask({ enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }, e => e.code === 1 ? failed(e) : ask({ timeout: 10000, maximumAge: 600000 }, failed));
+});
 $('near').append(svg(ICONS.go), 'Near me');
 $('search-box').prepend(svg(ICONS.search));
 $('near').addEventListener('click', () => {
-  const failed = () => { locationDenied = true; if (panel.dataset.size === 'peek') setSize('half'); if (location.hash) location.hash = ''; else render(); };
+  const failed = e => {
+    if (e && e.code !== 1) { toast('Your location could not be found. Try again outside, or tap the map.'); return; }
+    locationDenied = true; if (panel.dataset.size === 'peek') setSize('half'); if (location.hash) location.hash = ''; else render();
+  };
   toast('Finding your location…');
   locate().then(me => {
     toast('');
@@ -789,7 +852,7 @@ $('near').addEventListener('click', () => {
     location.hash = '';
     setOrigin(me);
     map.easeTo({ center: [me.lon, me.lat], zoom: 11, offset: centreOffset() });
-  }, () => { toast(''); failed(); });
+  }, e => { toast(''); failed(e); });
 });
 
 // ---------- Navigation ----------
@@ -830,7 +893,7 @@ async function navigate() {
   let p = id && findPlace(id);
   if (id && !p) {
     if (!dataReady) return; // start() calls navigate again once the data is in
-    try { await knownLoaded; if (!findPlace(id)) await loadMore(); } catch {}
+    try { await knownLoaded; if (!findPlace(id)) await load('more'); } catch {}
     p = findPlace(id);
     if (!p) { toast('That place could not be found.'); location.hash = ''; return; }
     if (location.hash !== `#${view}/${id}`) return;
@@ -875,7 +938,10 @@ async function navigate() {
   content.scrollTop = 0;
   render();
 }
-window.addEventListener('hashchange', navigate);
+window.addEventListener('hashchange', () => {
+  if (visits.at(-2) === location.hash) visits.pop(); else visits.push(location.hash);
+  navigate();
+});
 let searchTimer;
 $('search').addEventListener('input', () => {
   clearTimeout(searchTimer);
@@ -883,7 +949,7 @@ $('search').addEventListener('input', () => {
     limit = PAGE;
     content.scrollTop = 0;
     locationDenied = false;
-    if (location.hash) history.replaceState(null, '', location.pathname);
+    dropHash();
     shownPlace = null;
     going = false;
     area = null;
@@ -891,6 +957,7 @@ $('search').addEventListener('input', () => {
     cameFrom = '';
     setSize($('search').value.trim().length > 1 ? 'full' : 'half');
     drawRoute([]);
+    drawPins();
     render();
   }, 150);
 });
@@ -900,7 +967,7 @@ $('search').addEventListener('keydown', e => {
   e.target.blur();
   const text = e.target.value;
   if (text.trim().length < 2) return;
-  if (location.hash) history.replaceState(null, '', location.pathname);
+  dropHash();
   shownPlace = area = null;
   going = false;
   locationDenied = false;
@@ -928,6 +995,7 @@ async function start() {
   map.getSource('outlines')?.setData(outlines);
   if (chosen.size && !location.hash && !origin) fitCountries();
   await knownLoaded;
+  prepareSearch();
   if (location.hash === '#saved') render(); // now the country of every place is known
 }
 setSize('peek');
