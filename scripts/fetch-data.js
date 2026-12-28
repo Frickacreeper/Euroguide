@@ -9,7 +9,7 @@ const COUNTRIES = { // OpenStreetMap area, and the Wikipedia languages used when
   fr: { area: 3601403916, langs: ['fr'] }, // mainland France and Corsica
   ch: { area: 3600051701, langs: ['de', 'fr', 'it'] },
   at: { area: 3600016239, langs: ['de'] },
-  es: { area: 3601311341, langs: ['es', 'ca'] }, // with the Balearic and Canary Islands
+  es: { area: 3601311341, langs: ['es', 'ca'], nature: 15 }, // with the Balearic and Canary Islands
 };
 // Another public server can be used when the main one is down: OVERPASS=https://overpass.private.coffee/api/interpreter
 const OVERPASS = process.env.OVERPASS ?? 'https://overpass-api.de/api/interpreter';
@@ -71,12 +71,13 @@ const queries = [
   ['viewpoint', 'viewpoints', 'nwr(area.a)[tourism=viewpoint][name];'],
   ['landmark', 'landmarks', '(nwr(area.a)[tourism=attraction][name][!attraction][!zoo];nwr(area.a)[historic=monument][name][wikidata];);'],
   ['trail', 'trails-major', 'rel(area.a)[route=hiking][name][network~"^(iwn|nwn|rwn)$"];'],
-  ['trail', 'trails-local', 'rel(area.a)[route=hiking][name][network!~"^(iwn|nwn|rwn)$"];'],
+  ['trail', 'trails-local', '(rel(area.a)[route=hiking][name][network!~"^(iwn|nwn|rwn)$"];rel(area.a)[type=site]["osmc:symbol"][name][wikidata];);'],
   // Only the famous ones of these two are kept (see FAMOUS), or thousands of minor peaks, funfair rides and chapels would bury them.
-  ['landmark', 'nature', '(nwr(area.a)[natural~"^(peak|saddle|glacier|volcano|mountain_range|gorge|arch|cave_entrance|cliff)$"][name][wikidata];nwr(area.a)[waterway=waterfall][name][wikidata];nwr(area.a)[man_made=bridge][name][wikidata];way(area.a)[bridge=viaduct][name][wikidata];nwr(area.a)[attraction][name][wikidata];);'],
+  ['landmark', 'nature', '(nwr(area.a)[natural~"^(peak|saddle|glacier|volcano|mountain_range|gorge|arch|cave_entrance|cliff)$"][name][wikidata];nwr(area.a)[waterway=waterfall][name][wikidata];nwr(area.a)[man_made=bridge][name][wikidata];way(area.a)[bridge=viaduct][name][wikidata];nwr(area.a)[attraction][name][wikidata];nwr(area.a)[heritage=1][name][wikidata][place!~"^(city|town)$"];);'],
   ['church', 'churches-wikidata', 'nwr(area.a)[amenity=place_of_worship][religion=christian][name][wikidata][!wikipedia];'],
 ];
-const FAMOUS = { nature: 20, 'churches-wikidata': 4 }; // Wikipedia language editions needed
+const ROAD = /^(autoestrada|autopista|autov[ií]a|l[ií]nea) /i;
+const FAMOUS = { nature: country.nature ?? 20, 'churches-wikidata': 4 }; // Wikipedia language editions needed
 const replies = await pool(queries.map(([, name, q]) => overpass(name, q)), 2);
 
 // Long trails made of stages have no centre of their own: use the stage nearest the middle.
@@ -130,7 +131,7 @@ const kmOf = new Map();
 const DAY_KM = 25;
 const plain = text => fold(text.replace(/\(.*?\)|\[.*?\]/g, '')).replace(/[^a-z0-9]/g, '');
 // Via ferratas are climbs that need safety gear, not walks.
-const CLIMB = /klettersteig|v[ií]a ferrata/i;
+const CLIMB = /klettersteig|v[ií]a ferra[dt]a/i;
 const PIECE = /\bpart\b|long distance path|etappe|étape|abschnitt|teilst|deeltraject|tronçon|etapa|tramo|\btram\b|enlace|enllaç|section|variante|alternativ|verbindung|zuweg|zustieg|liaison|\[|\(.* [-–] .*\)/i;
 const sharing = new Map(), sameName = new Map();
 for (const e of trails) if (qid(e.tags)) {
@@ -141,8 +142,8 @@ for (const e of trails) if (qid(e.tags)) {
 // Does the article share a distinctive part of the name? If not it is about something else, such as the nearest town.
 const GENERIC = /wander|rund|weg|pfad|steig|tour|sentier|chemin|randonnee|circuit|sendero|senda|camino|cami|ruta/g;
 function aboutIt(t) {
-  const name = plain(t.name), own = name.replace(GENERIC, ' ');
-  return articles(t).map(plain).some(x => x === name || [...own].some((_, i) => /^\S{5}$/.test(own.slice(i, i + 5)) && x.includes(own.slice(i, i + 5))));
+  const name = plain(t.name), own = name.replace(GENERIC, ' '), other = plain(t.alt_name ?? t.name);
+  return articles(t).map(plain).some(x => x === name || x === other || [...own].some((_, i) => /^\S{5}$/.test(own.slice(i, i + 5)) && x.includes(own.slice(i, i + 5))));
 }
 function knownDayHike({ id, tags: t }) {
   if (alpine.has(id) || PIECE.test(t.name) || CLIMB.test(t.name) || t.sac_scale?.includes('alpine')) return false;
@@ -154,7 +155,7 @@ function knownDayHike({ id, tags: t }) {
 }
 
 // Most high-alpine routes have no difficulty tag, but the article's introduction says so.
-const ALPINE = /hochalpin|alpiner höhenweg|high[- ]alpine|haute montagne|alta montagna|alta montaña|alta muntanya|klettersteig|v[ií]a ferrata/i;
+const ALPINE = /hochalpin|alpiner höhenweg|high[- ]alpine|haute montagne|alta montagna|alta montaña|alta muntanya|klettersteig|v[ií]a ferra[dt]a/i;
 const alpine = new Set();
 async function findAlpine(hikes) {
   const titles = [['en', w => w?.we], ...country.langs.map((lang, n) => [lang, w => w?.local?.[n]])];
@@ -184,8 +185,8 @@ async function writeLists() {
       if (seen.has(id) || (c !== 'trail' && q && seen.has(q))) continue;
       const w = wiki.get(q) ?? {};
       if (FAMOUS[source] && !(w.r >= FAMOUS[source])) continue;
-      // Ranges such as the Alps are too big to be a sight; Pilatus (Q15265) is mapped as one but is a single mountain.
-      if (source === 'nature' && (!aboutIt(t) || t.natural === 'mountain_range' && q !== 'Q15265')) continue;
+      // Viaducts can link to the whole road or railway. Ranges such as the Alps are too big to be a sight; Pilatus (Q15265) is mapped as one but is a single mountain.
+      if (source === 'nature' && (!aboutIt(t) || ROAD.test(t.name) || t.natural === 'mountain_range' && q !== 'Q15265')) continue;
       seen.add(id);
       if (c !== 'trail' && q) seen.add(q);
       // Trail stages share their parent trail's Wikipedia entry, so its title would hide the stage name.
@@ -206,8 +207,10 @@ async function writeLists() {
     }
   });
 
-  for (const [name, list] of [['notable', notable], ['more', rest]]) {
-    if (list.length < 1000) throw new Error(`${name}: only ${list.length} places, keeping the old file`);
+  for (const list of [notable, rest]) if (list.length < 1000) throw new Error(`only ${list.length} places, keeping the old files`);
+  // The app opens with the most famous places and fetches the other known ones straight after, for slow connections.
+  const first = p => p.r >= 6 || p.c === 'trail';
+  for (const [name, list] of [['notable', notable.filter(first)], ['known', notable.filter(p => !first(p))], ['more', rest]]) {
     const text = JSON.stringify(list);
     await writeFile(new URL(`data/${code}/${name}.json`, root), text);
     const counts = {};

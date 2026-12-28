@@ -10,6 +10,9 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon-castle-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icon-castle-192.png">
+  <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
+  <link rel="modulepreload" href="vendor/maplibre-gl.js">
+  <link rel="modulepreload" href="lib.js">
   <link rel="stylesheet" href="vendor/maplibre-gl.css">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -23,6 +26,7 @@
     <div id="chips" role="group" aria-label="Categories"></div>
   </div>
   <button id="near" type="button"></button>
+  <button id="home" type="button" hidden></button>
   <main id="panel">
     <button id="handle" type="button" aria-expanded="false" aria-controls="content"><span class="grip"></span><span id="handle-text">Loading map…</span><svg class="i chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 15 7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <div id="content"><div class="spinner"></div></div>
