@@ -69,6 +69,8 @@ export function parseBackup(text, categories) {
     for (const k of ['e', 'we', 'wd', 'wf', 'wi', 'ws', 'wc', 'h', 'u', 's']) if (typeof p[k] === 'string') place[k] = p[k];
     for (const k of ['d', 'r']) if (typeof p[k] === 'number') place[k] = p[k];
     out[id] = { place, want: !!s.want, visited: !!s.visited, note: typeof s.note === 'string' ? s.note : '' };
+    if (/^\d{4}-\d\d-\d\d$/.test(s.on) && !isNaN(new Date(s.on))) out[id].on = s.on;
+    if (s.town && typeof s.town === 'string') out[id].town = s.town;
   }
   return out;
 }

@@ -38,6 +38,9 @@ test('backups round-trip and bad entries are dropped', () => {
   const good = { place, want: true, visited: false, note: 'book tickets' };
   const text = JSON.stringify({ app: 'travel-map', saved: { w1: good, x: good, w2: { place: { ...place, lat: 999 } }, w3: { place: { ...place, c: 'nope' } }, w4: null } });
   assert.deepEqual(parseBackup(text, ['castle']), { w1: good });
+  const been = extra => parseBackup(JSON.stringify({ app: 'travel-map', saved: { w1: { ...good, visited: true, ...extra } } }), ['castle']).w1;
+  assert.deepEqual(been({ on: '2027-03-14', town: 'Koblenz' }), { ...good, visited: true, on: '2027-03-14', town: 'Koblenz' });
+  assert.deepEqual(been({ on: '2027-13-99', town: 5 }), { ...good, visited: true });
   assert.throws(() => parseBackup('{"a":1}', ['castle']));
   assert.throws(() => parseBackup('not json', ['castle']));
 });

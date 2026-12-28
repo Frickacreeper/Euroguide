@@ -15,7 +15,7 @@ A free map for finding castles, museums, lakes, viewpoints and day hikes in **Ge
 - **Read about a place,** with a photo and description from Wikipedia, and opening hours where they are known.
 - **Find day hikes** with their route drawn on the map.
 - **Get directions** for walking, cycling or driving, with written steps.
-- **Save places,** mark them as visited and add your own notes.
+- **Fill your album.** Save places and add your own notes. When you've been somewhere, its stamp gets a postmark with the town and date.
 
 About 45,000 well-known places are shown at first, including day hikes of up to 25 km. Turn on **Show all** for about 198,000 more, including long-distance trails.
 
@@ -34,9 +34,9 @@ Place lists, search and your saved places still work, and saved places keep thei
 
 ## Your data
 
-- Saved places and notes stay in your browser. **Clearing your browser data deletes them,** so save a backup file now and then with the export button (↑) on the **Saved** page.
+- Saved places and notes stay in your browser. **Clearing your browser data deletes them,** so save a backup file now and then with the export button (↑) on the **Album** page.
 - Your location is used only after you tap **Near me** or **Directions** and allow it.
-- Some features use outside services. Directions send your start and destination to the FOSSGIS routing service, which logs requests. Town search sends the text you search for to Nominatim. The map, photos and descriptions load from OpenFreeMap and Wikipedia, and routes of lesser-known trails from Overpass.
+- Some features use outside services. Directions send your start and destination to the FOSSGIS routing service, which logs requests. Town search sends the text you search for to Nominatim, and marking a place as visited asks it which town the place is in. The map, photos and descriptions load from OpenFreeMap and Wikipedia, and routes of lesser-known trails from Overpass.
 
 ## Good to know
 
@@ -77,6 +77,7 @@ npm test
   - [Louvre](https://commons.wikimedia.org/wiki/File:Louvre_Museum_Wikimedia_Commons.jpg) by Benh Lieu Song, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
   - [Fondation Cartier](https://en.wikipedia.org/wiki/File:Fondation_Cartier_pour_l%27Art_Contemporain.jpg) by Rui Ornelas, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)
 - **Map:** [MapLibre](https://maplibre.org) (BSD-3-Clause, see `vendor/`), [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://www.openmaptiles.org).
+- **Typeface:** [Jost](https://indestructibletype.com/Jost.html), under the SIL Open Font License.
 - **Country shapes:** [Natural Earth](https://www.naturalearthdata.com) (public domain).
 - **Town search:** [Nominatim](https://nominatim.org).
 - **Directions:** [FOSSGIS routing service](https://routing.openstreetmap.de/about.html).
