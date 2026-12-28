@@ -43,7 +43,6 @@ const SCENE = '<svg class="scene" viewBox="0 0 200 80" aria-hidden="true"><path 
 // Folders in data/, made by scripts/fetch-data.js. To add a country: here, in sw.js, and in the wording.
 const COUNTRIES = { de: 'Germany', fr: 'France', ch: 'Switzerland', at: 'Austria', es: 'Spain' };
 const START_VIEW = [[-9.4, 35.9], [17.2, 55.1]];
-const EUROPE = [[-32, 27], [70, 82]];
 const PAGE = 50;
 
 const $ = id => document.getElementById(id);
@@ -75,9 +74,7 @@ const places = new Map();
 const active = new Set();
 const COUNTRY_STORE = 'euro-guide-countries';
 const chosen = new Set((localStorage.getItem(COUNTRY_STORE) ?? '').split(' ').filter(c => COUNTRIES[c])); // empty means all countries
-let outlines = { countries: { type: 'FeatureCollection', features: [] }, hidden: { type: 'MultiPolygon', coordinates: [] } };
-const outlinesReady = getJson('data/outlines.json').then(o => { outlines = o; }, () => {}); // without it the app works, but shows the whole world
-const inEurope = p => p.lon > EUROPE[0][0] && p.lon < EUROPE[1][0] && p.lat > EUROPE[0][1] && p.lat < EUROPE[1][1] && !inArea(outlines.hidden, p);
+let outlines = { type: 'FeatureCollection', features: [] };
 let showAll = false, moreLoaded, knownLoaded, dataReady = false;
 let origin = null; // { lat, lon, kind: 'me' | 'point' }; null means the map centre
 let limit = PAGE, savedTab = 'want', searchKind = 'all', offlineClosed = false, locationDenied = false, shownPlace = null;
@@ -181,7 +178,7 @@ let area = null;
 async function fetchAreas(path, params) {
   const q = new URLSearchParams({ format: 'jsonv2', 'accept-language': 'en', polygon_geojson: 1, polygon_threshold: 0.0005, ...params });
   const found = await getJson(`https://nominatim.openstreetmap.org/${path}?${q}`, 40); // whole countries can take a while
-  return found.filter(x => /^(boundary|place)$/.test(x.category) && inEurope({ lat: +x.lat, lon: +x.lon })).map(x => {
+  return found.filter(x => /^(boundary|place)$/.test(x.category)).map(x => {
     const [south, north, west, east] = x.boundingbox.map(Number);
     const width = distanceKm({ lat: south, lon: west }, { lat: north, lon: east });
     // About 15 m for a city, 450 m for a big country. Islands too small to draw at that scale are dropped.
@@ -205,7 +202,7 @@ async function findAreas(text) {
   }
   if (!same()) return;
   if (found.length === 1) { openArea(found[0]); return; }
-  if (!found.length) { toast(`No town, city or country in Europe called “${text.trim()}”.`); limit = PAGE; render(); return; }
+  if (!found.length) { toast(`No town, city or country called “${text.trim()}”.`); limit = PAGE; render(); return; }
   show('Which one?', backToResults(),
     h('ul', { class: 'list' }, found.map(a => h('li', { class: 'card', color: '#1b5e3b' },
       h('button', { class: 'open', type: 'button', onclick: () => openArea(a) }, h('span', { class: 'thumb' }, svg(ICONS.area)), h('span', {}, h('b', {}, a.name), h('span', { class: 'sub' }, a.detail)))))));
@@ -352,7 +349,7 @@ function chooseCountries(list) {
 }
 function fitCountries() {
   const box = new LngLatBounds();
-  for (const f of outlines.countries.features) if (chosen.has(f.properties.cc)) for (const c of f.geometry.coordinates.flat(2)) box.extend(c);
+  for (const f of outlines.features) if (chosen.has(f.properties.cc)) for (const c of f.geometry.coordinates.flat(2)) box.extend(c);
   map.fitBounds(box.isEmpty() ? START_VIEW : box, { padding: padding() });
 }
 function renderCountries() {
@@ -612,7 +609,6 @@ async function baseStyle() {
     const style = await getJson(`https://tiles.openfreemap.org/styles/${dark.matches ? 'dark' : 'liberty'}`);
     style.layers = style.layers.filter(l => !l.id.startsWith('poi_')); // our pins replace the map's own
     const land = style.layers.find(l => l.id === 'background');
-    for (const l of style.layers) if (l['source-layer'] === 'place' && l.filter) l.filter = ['all', l.filter, ['!', ['within', outlines.hidden]]];
     if (land && !dark.matches) land.paint = { 'background-color': '#e4f1d8' };
     // Country borders are faint in both styles, so draw our own in their place: a crisp line over a soft band.
     const own = /^boundary_(2$|country)/, at = style.layers.findIndex(l => own.test(l.id));
@@ -627,7 +623,7 @@ async function baseStyle() {
     return style;
   } catch { return blank(); }
 }
-const map = new MapView({ container: 'map', style: blank(), bounds: START_VIEW, fitBoundsOptions: { padding: 20 }, minZoom: 2, renderWorldCopies: false, attributionControl: { compact: true, customAttribution: '© OpenStreetMap contributors' }, dragRotate: false, pitchWithRotate: false });
+const map = new MapView({ container: 'map', style: blank(), bounds: START_VIEW, fitBoundsOptions: { padding: 20 }, attributionControl: { compact: true, customAttribution: '© OpenStreetMap contributors' }, dragRotate: false, pitchWithRotate: false });
 map.touchZoomRotate.disableRotation();
 map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
 
@@ -643,17 +639,13 @@ const feature = (p, props) => ({ type: 'Feature', geometry: { type: 'Point', coo
 const collection = features => ({ type: 'FeatureCollection', features });
 
 async function applyStyle() {
-  await outlinesReady;
   const style = await baseStyle();
   map.setStyle(style, { diff: false });
   await new Promise(r => map.once('style.load', r));
   // The tm- prefix avoids the base map's own icons, which include "castle" and "museum".
   await Promise.all([...Object.entries(CATS).map(([c, [, , color, icon]]) => pinImage(`tm-${c}`, color, '#fff', icon)),
     pinImage('tm-saved', '#fff', '#f5a800', ICONS.star, '#f5a800'), pinImage('tm-visited', '#c9cdca', '#3f4a44', ICONS.check)]);
-  // Everything outside Europe is painted over with the map's own sea colour.
-  map.addSource('hidden', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: outlines.hidden } });
-  map.addLayer({ id: 'hidden', type: 'fill', source: 'hidden', paint: { 'fill-antialias': false, 'fill-color': style.layers.find(l => l.id === 'water')?.paint['fill-color'] ?? '#9ebdff' } });
-  map.addSource('outlines', { type: 'geojson', data: outlines.countries });
+  map.addSource('outlines', { type: 'geojson', data: outlines });
   // Countries that are not chosen are greyed. Close up it clears, so streets across a border stay readable.
   map.addLayer({ id: 'fade', type: 'fill', source: 'outlines', paint: { 'fill-color': dark.matches ? '#101211' : '#e6e8e5', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 7, .75, 10, 0] } });
   if (dark.matches) map.addLayer({ id: 'lit', type: 'fill', source: 'outlines', filter: ['literal', false], paint: { 'fill-color': '#4f9a70', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 7, .3, 10, 0] } }); // greying hardly shows on a dark map
@@ -728,12 +720,6 @@ for (const l of ['pins', 'saved', 'clusters']) {
   map.on('mouseleave', l, () => { map.getCanvas().style.cursor = ''; });
 }
 map.on('moveend', () => { if (dataReady && !origin && !locationDenied && !location.hash && !$('search').value.trim()) { limit = PAGE; renderNearby(); } });
-map.on('move', () => {
-  const { clientWidth: w, clientHeight: h } = map.getContainer(), parts = [.1, .3, .5, .7, .9];
-  $('home').hidden = parts.some(x => parts.some(y => { const { lng: lon, lat } = map.unproject([w * x, h * y]); return inEurope({ lat, lon }); }));
-});
-$('home').append(svg(ICONS.back), 'Back to Europe');
-$('home').addEventListener('click', fitCountries);
 dark.addEventListener('change', () => { mapReady = false; applyStyle(); });
 
 let originMarker;
@@ -759,7 +745,6 @@ $('near').addEventListener('click', () => {
     locationDenied = false;
     $('search').value = '';
     location.hash = '';
-    if (!inEurope(me)) { toast('You’re outside Europe. Tap the map to see what’s near a place.'); setOrigin(null); return; }
     setOrigin(me);
     map.easeTo({ center: [me.lon, me.lat], zoom: 11, offset: centreOffset() });
   }, () => { toast(''); failed(); });
@@ -838,7 +823,7 @@ async function navigate() {
     setSize('half');
     if (newArea) {
       const box = new LngLatBounds(), parts = area.geo.type === 'Polygon' ? [area.geo.coordinates] : area.geo.coordinates;
-      for (const [ring] of parts) if (inEurope({ lon: ring[0][0], lat: ring[0][1] })) for (const c of ring) box.extend(c); // without overseas islands
+      for (const [ring] of parts) if (ring[0][0] > -32 && ring[0][1] > 27) for (const c of ring) box.extend(c); // without overseas islands
       map.fitBounds(box.isEmpty() ? area.box : box, { padding: padding() });
     }
   } else if (location.hash === '#countries') setSize('half');
@@ -897,7 +882,8 @@ async function start() {
     if (!shownPlace && location.hash !== '#saved') render(); // an open place may have a note being typed
   }, () => toast('Some places could not be loaded. Reopen the app when you’re online.'));
   navigate();
-  await outlinesReady;
+  try { outlines = await getJson('data/countries.json'); } catch { return knownLoaded; } // the filter still works, only the fading is missing
+  map.getSource('outlines')?.setData(outlines);
   if (chosen.size && !location.hash && !origin) fitCountries();
   await knownLoaded;
 }
