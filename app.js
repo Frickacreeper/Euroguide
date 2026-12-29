@@ -469,7 +469,8 @@ function renderSaved() {
     all.length ? Object.entries(album).sort((a, b) => a[0].localeCompare(b[0])).map(([country, list]) => h('section', {},
       h('div', { class: 'album' }, h('h2', {}, country), h('span', { class: 'sub' }, `${list.filter(s => s.visited).length} of ${list.length} postmarked`)),
       h('ul', { class: 'list' }, list.map(s => card(s.place, null, s.note)))))
-      : emptyState('Your album is empty', 'Save places you want to see. When you’ve been there, each one gets a postmark.'));
+      : emptyState('Your album is empty', 'Save places you want to see. When you’ve been there, each one gets a postmark.'),
+    h('button', { class: 'btn text wide', type: 'button', onclick: showIntro }, 'How it works'));
   loadThumbs(all.map(s => s.place));
 }
 // ---------- Your year in stamps ----------
@@ -707,7 +708,7 @@ $('camera').addEventListener('change', async e => {
   if (location.hash === '#picture') render(); else location.hash = 'picture';
 });
 // shortcut: one distance for every place, and a longer one for lakes, whose point is in the middle; use outlines if big places get refused
-const tooFar = ({ place, away }) => away > (place.c === 'lake' ? 15 : 2);
+const tooFar = ({ place, away }) => away > (place.c === 'lake' ? 5 : 1); // km; the introduction (intro.js) mentions these too
 
 function postcard({ photo, place, town, at, message, from, to }) {
   const [, , color] = CATS[place.c];
@@ -723,11 +724,11 @@ function renderPicture() {
   const actions = h('div', {});
   const draw = () => {
     const send = friends > 0 && !next && !tooFar(d);
-    const why = !post.online ? 'It goes in your album and your mailbox.'
-      : !friends ? 'It goes in your album. Add friends in your mailbox to send postcards.'
-      : next ? `You already sent a postcard from here. The next one can go out on ${next.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}. Until then, pictures of this place go only in your album.`
-      : tooFar(d) ? `You are ${formatKm(d.away)} from here. Postcards can only be sent from the place itself, so this one goes only in your album.`
-      : `Goes to ${friends === 1 ? nameOf(post.box.friends[0].id) : `all ${friends} friends`}`;
+    const [stop, why] = !post.online ? ['', 'It goes in your album and your mailbox.']
+      : !friends ? ['No friends to send it to yet', 'Add friends in your mailbox first.']
+      : next ? ['Already sent from here', `The next postcard from this place can go out on ${next.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.`]
+      : tooFar(d) ? ['Too far away to send', `You are ${formatKm(d.away)} from here. Postcards only go out within ${d.place.c === 'lake' ? 5 : 1} km of the place.`]
+      : ['', `Goes to ${friends === 1 ? nameOf(post.box.friends[0].id) : `all ${friends} friends`}`];
     const go = h('button', { class: 'btn post', type: 'button', onclick: async () => {
       go.disabled = true;
       if (send) {
@@ -735,8 +736,8 @@ function renderPicture() {
         if (tooFar(d)) { draw(); return; }
       }
       if (draft === d && !await keepPicture(send)) go.disabled = false;
-    } }, svg(send ? ICONS.send : ICONS.check), send ? 'Send' : 'Save');
-    actions.replaceChildren(h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => takePicture(d.place) }, svg(ICONS.camera), 'Retake'), go), h('p', { class: 'sub centre', role: 'status' }, why));
+    } }, svg(send ? ICONS.send : ICONS.check), send ? 'Send' : 'Save to album');
+    actions.replaceChildren(stop ? h('div', { class: 'banner', role: 'status' }, svg(ICONS.warn), h('div', {}, h('b', {}, stop), h('div', {}, why))) : '', h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => takePicture(d.place) }, svg(ICONS.camera), 'Retake'), go), stop ? '' : h('p', { class: 'sub centre', role: 'status' }, why));
   };
   draw();
   d.near.then(() => { if (actions.isConnected && tooFar(d)) draw(); });
@@ -1392,6 +1393,15 @@ $('search').addEventListener('keydown', e => {
   findAreas(text);
 });
 
+// ---------- Introduction ----------
+const INTRO_STORE = 'euro-guide-intro';
+function showIntro() {
+  import('./intro.js').then(({ openIntro }) => {
+    openIntro({ h, svg, ICONS, CATS, postmark });
+    try { localStorage.setItem(INTRO_STORE, 'seen'); } catch { /* it just shows again next time */ }
+  }, () => toast('The introduction could not be loaded. Check your connection.'));
+}
+
 // ---------- Start ----------
 async function start() {
   // A page that needs the postcards waits for them; the map does not.
@@ -1428,4 +1438,5 @@ renderBanners();
 render();
 applyStyle();
 // The offline copy is made last, so it does not slow down the first open.
+if (!localStorage.getItem(INTRO_STORE) && !Object.keys(saved).length && !post.account && !location.hash) showIntro(); // only for newcomers
 start().finally(() => navigator.serviceWorker?.register('sw.js'));

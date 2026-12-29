@@ -286,6 +286,55 @@ dialog { width: calc(100% - 40px); max-width: 400px; padding: 22px 20px 10px; bo
 dialog h1 { font-size: 25px; overflow-wrap: anywhere; }
 dialog::backdrop { background: #0b1220a8; }
 
+/* Introduction */
+.intro { width: 100%; max-width: 430px; height: 100dvh; max-height: 860px; padding: calc(8px + env(safe-area-inset-top)) 20px calc(16px + env(safe-area-inset-bottom)); }
+.intro:focus { outline: none; }
+.intro[open] { display: flex; flex-direction: column; }
+.intro-top { display: flex; align-items: center; justify-content: space-between; }
+.intro-top .btn { flex: none; padding: 0; }
+.dots { display: flex; gap: 6px; }
+.dots i { width: 22px; height: 6px; background: var(--control); opacity: .5; }
+.dots .on { background: var(--red); opacity: 1; }
+.slide { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.slide h1 { margin: 14px 0 0; font-size: 27px; }
+.slide ol { flex: 1 0 auto; margin: 6px 0 0; padding: 0; list-style: none; counter-reset: step; }
+.slide li { position: relative; padding: 7px 0 7px 42px; line-height: 1.32; counter-increment: step; }
+.slide li::before { content: counter(step); position: absolute; left: 0; top: 8px; width: 28px; height: 28px; display: grid; place-items: center; background: var(--primary); color: #fff; font-size: 16px; font-weight: 700; }
+.slide b { font-weight: 600; }
+.slide .tip { margin: 4px 0 12px; padding: 9px 12px; background: var(--surface); font-size: 16px; line-height: 1.32; }
+.intro-keys { display: flex; gap: 10px; }
+.intro-keys .primary { flex: 2 1 0; }
+.drawing { flex: none; width: 348px; height: 300px; margin: 0 auto; padding: 13px; color: #17304f; }
+.drawing > div { position: relative; flex: 1; overflow: hidden; }
+.drawing .at { position: absolute; }
+.drawing .fill { position: absolute; inset: 0; width: 100%; height: 100%; }
+.drawing .small { width: 84px; height: 96px; padding: 8px; }
+.drawing .medium { width: 108px; height: 144px; }
+.drawing .large { width: 132px; height: 180px; }
+.drawing .small .thumb svg { width: 34px; height: 34px; }
+.drawing .small .cap { padding: 2px 5px 3px; font-size: 12px; }
+.drawing .mark { position: static; width: 130px; }
+.key { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 15px; background: #17304f; color: #fff; box-shadow: 0 2px 8px #17304f59; font-size: 16px; font-weight: 600; }
+.key.red { background: #b8302a; }
+.round-key { width: 52px; height: 52px; padding: 0; justify-content: center; border: 3px solid #fff; border-radius: 50%; }
+.been { right: 14px; bottom: 18px; display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; }
+.paper { padding: 7px; background: #fff; box-shadow: 0 2px 8px #17304f55; font-size: 14px; line-height: 1.25; }
+.paper svg { display: block; width: 100%; }
+.paper div { padding: 6px 3px 1px; }
+.phone { width: 150px; height: 226px; padding: 9px 9px 0; border-radius: 20px 20px 0 0; background: #17304f; font-size: 13px; text-align: center; }
+.phone > div { height: 100%; padding: 28px 14px 0; border-radius: 12px 12px 0 0; background: #eaf0f1; }
+.phone svg { display: block; width: 100%; margin-bottom: 12px; fill: #17304f; }
+.scans > div { background: #0b1220; color: #fff; }
+.scans svg { padding: 10px; border: 3px solid #fff; background: #d5dfe3; }
+@media (max-height: 760px) {
+  .drawing { zoom: .58; }
+  .slide h1 { margin-top: 8px; font-size: 24px; }
+  .slide ol { margin-top: 2px; font-size: 16px; }
+  .slide li { padding-block: 4px; }
+  .slide li::before { top: 5px; }
+  .slide .tip { margin: 2px 0 8px; padding: 7px 10px; font-size: 15px; }
+}
+
 [data-view=place] #handle-text, [data-view=trail] #handle-text, [data-view=saved] #handle-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 [data-view=place] .chevron, [data-view=trail] .chevron, [data-view=saved] .chevron { display: none; }
 
