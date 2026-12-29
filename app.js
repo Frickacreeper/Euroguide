@@ -1,5 +1,5 @@
 import { Map as MapView, Marker, NavigationControl, LngLatBounds, setWorkerUrl } from './vendor/maplibre-gl.js';
-import { inArea, simplify, distanceKm, formatKm, fold, foldQuery, safeUrl, parseBackup, formatTime, tripSteps } from './lib.js';
+import { inArea, simplify, distanceKm, formatKm, fold, foldQuery, safeUrl, parseBackup, formatTime, tripSteps, visitTotals } from './lib.js';
 
 setWorkerUrl(new URL('vendor/maplibre-gl-worker.js', location.href).href);
 
@@ -458,11 +458,71 @@ function renderSaved() {
     h('div', { class: 'title-row' }, h('h1', {}, 'Your album'),
       h('button', { class: 'round', type: 'button', 'aria-label': 'Export backup', title: 'Export backup', onclick: exportBackup }, svg(ICONS.up)),
       h('button', { class: 'round', type: 'button', 'aria-label': 'Import backup', title: 'Import backup', onclick: () => $('import-file').click() }, svg(ICONS.down))),
+    all.some(s => s.visited) && h('a', { class: 'btn year-link', href: '#year' }, 'Your year in stamps'),
     all.length ? Object.entries(album).sort((a, b) => a[0].localeCompare(b[0])).map(([country, list]) => h('section', {},
       h('div', { class: 'album' }, h('h2', {}, country), h('span', { class: 'sub' }, `${list.filter(s => s.visited).length} of ${list.length} postmarked`)),
       h('ul', { class: 'list' }, list.map(s => card(s.place, null, s.note)))))
       : emptyState('Your album is empty', 'Save places you want to see. When you’ve been there, each one gets a postmark.'));
   loadThumbs(all.map(s => s.place));
+}
+// ---------- Your year in stamps ----------
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const inAlbum = () => /^#(saved|year)/.test(location.hash);
+const visitedIn = when => Object.values(saved).filter(s => s.visited && s.on?.startsWith(when)).sort((a, b) => a.on.localeCompare(b.on));
+// The address is #year, #year/2027 or #year/2027-03. Without a year it is the latest one with a dated visit.
+function chosenTime() {
+  const [, year, month] = /^#year(?:\/(\d{4})(?:-(0[1-9]|1[0-2]))?)?$/.exec(location.hash) ?? [];
+  return { year: year ?? visitedIn('').at(-1)?.on.slice(0, 4) ?? today().slice(0, 4), month };
+}
+function openTime(when) {
+  history.replaceState(null, '', `#year/${when}`); // one step in the history, however many months are looked at
+  visits[visits.length - 1] = cameFrom = location.hash;
+  render(); drawPins();
+  content.querySelector(`[data-when="${when}"]`)?.focus({ preventScroll: true });
+}
+// A small map of the countries in the app: visited ones are filled in, and every visit is a dot. It spans 10° W to 18° E and 35° to 55° N, in Mercator.
+const xy = (lon, lat) => [(lon + 10) * 10, 672 - Math.log(Math.tan((lat + 90) * Math.PI / 360)) * 1800 / Math.PI].map(n => n.toFixed(1));
+let shapes;
+function stampMap(list, countries) {
+  if (!outlines.features.length) return;
+  shapes ??= outlines.features.filter(f => f.properties.cc !== 'ru').map(f => [COUNTRIES[f.properties.cc], f.geometry.coordinates.map(([ring]) => `M${ring.map(c => xy(...c)).join('L')}z`).join('')]);
+  const el = document.createElement('template');
+  el.innerHTML = `<svg class="year-map" viewBox="0 0 280 295" role="img">${shapes.map(([name, d]) => `<path d="${d}"${countries.has(name) ? ' class="on"' : ''}/>`).join('')}${list.map(s => { const [x, y] = xy(s.place.lon, s.place.lat); return `<circle cx="${x}" cy="${y}" r="3.500"/>`; }).join('')}</svg>`;
+  const map = el.content.firstChild;
+  map.setAttribute('aria-label', countries.size ? `Map with ${[...countries].join(', ')} filled in` : 'Map with no country filled in yet');
+  return map;
+}
+function renderYear() {
+  const { year, month } = chosenTime(), when = month ? `${year}-${month}` : year;
+  const all = visitedIn(year), list = visitedIn(when), undated = Object.values(saved).filter(s => s.visited && !s.on).length;
+  const years = [...new Set([...visitedIn('').map(s => s.on.slice(0, 4)), today().slice(0, 4), year])].sort();
+  const perMonth = MONTHS.map((_, i) => all.filter(s => +s.on.slice(5, 7) === i + 1).length), best = Math.max(...perMonth);
+  const countries = new Set(list.map(s => countryOf(s.place)).filter(c => c !== 'Elsewhere')), { km, apart } = visitTotals(list);
+  const fact = (number, text) => h('div', {}, h('b', {}, number), h('span', {}, text));
+  const name = month ? `${MONTHS[month - 1]} ${year}` : year;
+  show(`${name} in stamps`,
+    h('div', { class: 'title-row' }, h('button', { class: 'round', type: 'button', 'aria-label': 'Back to album', onclick: () => back('#saved') }, svg(ICONS.back)), h('h1', {}, `${name} in stamps`)),
+    years.length > 1 && h('div', { class: 'pills' }, years.map(y => h('button', { class: 'pill', type: 'button', 'data-when': y, 'aria-pressed': String(y === year), onclick: () => openTime(y) }, y))),
+    h('div', { class: 'months' }, MONTHS.map((m, i) => {
+      const id = `${year}-${String(i + 1).padStart(2, '0')}`, on = id === when, n = perMonth[i];
+      // Tapping the open month again goes back to the whole year.
+      return h('button', { class: n ? 'month has' : 'month', type: 'button', 'data-when': id, 'aria-pressed': String(on), 'aria-label': `${m}, ${n} visited`, onclick: () => { openTime(on ? year : id); } }, h('span', {}, m.slice(0, 3)), h('b', {}, n || '–'));
+    })),
+    month && h('button', { class: 'btn', style: 'width:100%;margin-top:10px', type: 'button', onclick: () => openTime(year) }, `Show all of ${year}`),
+    list.length > 0 && [
+      h('div', { class: 'totals' },
+        fact(list.length, list.length === 1 ? 'place visited' : 'places visited'),
+        fact(countries.size, countries.size === 1 ? 'country' : 'countries'),
+        km > 0 && fact(formatKm(km), 'of trails'),
+        apart >= 1 && fact(formatKm(apart), 'between your furthest stamps'),
+        !month && best > 0 && fact(MONTHS[perMonth.indexOf(best)], 'busiest month')),
+      stampMap(list, countries),
+      ...MONTHS.map((m, i) => [m, list.filter(s => +s.on.slice(5, 7) === i + 1)]).filter(([, l]) => l.length).map(([m, l]) => h('section', {},
+        h('div', { class: 'album' }, h('h2', {}, m), h('span', { class: 'sub' }, `${l.length} postmarked`)),
+        h('ul', { class: 'list' }, l.map(s => card(s.place, null, s.note)))))],
+    !list.length && emptyState(`No postmarks in ${name}`, 'Open a place you’ve been to and tap “I’ve been here”. You can set the date yourself.'),
+    undated > 0 && h('p', { class: 'sub' }, `${undated} visited ${undated === 1 ? 'place has' : 'places have'} no date yet, so ${undated === 1 ? 'it is' : 'they are'} not counted here. Open ${undated === 1 ? 'it' : 'one'} from the album to set its postmark date.`));
+  loadThumbs(list.map(s => s.place));
 }
 function exportBackup() {
   const file = new File([backupText()], `euro-guide-backup-${today()}.json`, { type: 'application/json' });
@@ -492,7 +552,7 @@ function renderPlace(p) {
   const [, label, color, icon] = CATS[p.c], trail = p.c === 'trail', w = wikiOf(p);
   const from = origin?.kind === 'me' ? origin : null;
   const away = from && formatKm(distanceKm(from, p));
-  const back = h('button', { class: 'back', type: 'button', onclick: closePlace }, svg(ICONS.back), h('span', {}, cameFrom === '#saved' ? 'Back to saved' : 'Back to map'));
+  const back = h('button', { class: 'back', type: 'button', onclick: closePlace }, svg(ICONS.back), h('span', {}, cameFrom === '#saved' ? 'Back to album' : cameFrom.startsWith('#year') ? 'Back to your year' : 'Back to map'));
   const hero = h('div', { class: 'hero' }, svg(icon)), mark = h('div', { class: 'mark-slot' });
   const about = h('div', {}, w && h('div', { class: 'skeleton' }));
   const length = h('span', {}, p.d ? `${p.d} km` : 'Length unknown');
@@ -770,7 +830,8 @@ function lookAround() {
 const onMap = p => visible(p) && (!showAll || notableIds.has(p.id) || around && p.lon > around[0] && p.lat > around[1] && p.lon < around[2] && p.lat < around[3]);
 function drawPins() {
   if (!mapReady) return;
-  const mine = Object.values(saved).filter(s => (s.want || s.visited) && (!going || s.place.id === shownPlace.id)); // directions show only their own place
+  const { year, month } = location.hash.startsWith('#year') ? chosenTime() : {};
+  const mine = (year ? visitedIn(month ? `${year}-${month}` : year) : Object.values(saved)).filter(s => (s.want || s.visited) && (!going || s.place.id === shownPlace.id)); // directions show only their own place
   // An opened place always gets its own pin, even when filters or clusters would hide it.
   if (shownPlace && !mine.some(s => s.place.id === shownPlace.id)) mine.push({ place: shownPlace });
   lookAround();
@@ -781,7 +842,7 @@ function drawPins() {
     for (const p of places.values()) if (onMap(p)) list.push(feature(p));
     map.getSource('places').setData(collection(list));
   }
-  const others = location.hash === '#saved' || going ? 'none' : 'visible';
+  const others = inAlbum() || going ? 'none' : 'visible';
   for (const l of ['clusters', 'pins']) map.setLayoutProperty(l, 'visibility', others);
   map.setFilter('pins', ['!', ['any', ['has', 'point_count'], ['in', ['get', 'id'], ['literal', mine.map(s => s.place.id)]]]]);
   map.getSource('saved').setData(collection(mine.map(s => feature(s.place, { icon: s.visited ? 'tm-visited' : s.want ? 'tm-saved' : `tm-${s.place.c}` }))));
@@ -872,7 +933,7 @@ function refresh() {
   if (location.hash && !location.hash.startsWith('#area/')) location.hash = ''; else render();
 }
 function render() {
-  const onSaved = location.hash === '#saved';
+  const onSaved = inAlbum();
   $('nav').replaceChildren(
     h('a', { href: '#', 'aria-current': !onSaved && 'page' }, svg(ICONS.map), 'Map'),
     h('a', { href: '#saved', 'aria-current': onSaved && 'page' }, svg(ICONS.starEmpty), 'Album'));
@@ -880,7 +941,7 @@ function render() {
   const searching = !location.hash && !area && $('search').value.trim().length > 1;
   document.body.dataset.view = shownPlace ? (going || shownPlace.c === 'trail' ? 'trail' : 'place') : onSaved ? 'saved' : searching ? 'search' : 'map';
   if (shownPlace) return going ? renderGo(shownPlace) : renderPlace(shownPlace);
-  if (onSaved) return renderSaved();
+  if (onSaved) return location.hash === '#saved' ? renderSaved() : renderYear();
   if (!dataReady) return;
   if (location.hash === '#countries') return renderCountries();
   if (locationDenied) return renderLocationHelp();
@@ -932,7 +993,7 @@ async function navigate() {
       map.fitBounds(box.isEmpty() ? area.box : box, { padding: padding() });
     }
   } else if (location.hash === '#countries') setSize('half');
-  else if (location.hash === '#saved' || $('search').value) setSize('full');
+  else if (inAlbum() || $('search').value) setSize('full');
   else if (panel.dataset.size === 'full') setSize('half');
   drawPins();
   content.scrollTop = 0;
@@ -988,7 +1049,7 @@ async function start() {
   dataReady = true;
   knownLoaded = load('known').then(() => {
     drawPins();
-    if (!shownPlace && location.hash !== '#saved') render(); // an open place may have a note being typed
+    if (!shownPlace && !inAlbum()) render(); // an open place may have a note being typed
   }, () => toast('Some places could not be loaded. Reopen the app when you’re online.'));
   navigate();
   try { outlines = await getJson('data/countries.json'); } catch { return knownLoaded; } // the filter still works, only the fading is missing
@@ -996,7 +1057,7 @@ async function start() {
   if (chosen.size && !location.hash && !origin) fitCountries();
   await knownLoaded;
   prepareSearch();
-  if (location.hash === '#saved') render(); // now the country of every place is known
+  if (inAlbum()) render(); // now the country of every place is known
 }
 setSize('peek');
 drawChips();

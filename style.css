@@ -20,6 +20,7 @@
   --warn-line: #f3d98f;
   --warn: #fff4d6;
   --star: #ffc53d;
+  --sea: #8fbbd1;
   --nav: calc(64px + env(safe-area-inset-bottom));
   --peek: 58px;
   --panel: 400px;
@@ -42,6 +43,7 @@
   --been: #c3b6f2;
   --warn-line: #5c4a1c;
   --warn: #332a12;
+  --sea: #0a1422;
 } }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
@@ -142,6 +144,22 @@ h2 { display: flex; align-items: center; gap: 8px; margin: 18px 0 8px; font-size
 .rows b, .rows .sub { display: block; }
 .album { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 18px 0 8px; }
 .album h2 { margin: 0; font-size: 23px; }
+
+.year-link { margin: 6px 0; }
+.months { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.month { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 56px; padding: 0; border: 2px dashed var(--line); background: none; color: var(--muted); font-size: 14px; line-height: 1.2; }
+.month b { font-size: 19px; }
+.month.has { border: 0; background: var(--surface); color: var(--text); }
+.month[aria-pressed=true] { border: 0; background: var(--primary); color: #fff; }
+.totals { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin: 14px 0; background: var(--line); }
+.totals div { padding: 10px 14px; background: var(--surface); }
+.totals div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.totals b { display: block; font-size: 25px; line-height: 1.2; }
+.totals span { color: var(--muted); font-size: 15px; }
+.year-map { display: block; width: 100%; max-height: 340px; background: var(--sea); }
+.year-map path { fill: var(--surface); stroke: var(--sea); stroke-width: .8; }
+.year-map .on { fill: #c3b6f2; }
+.year-map circle { fill: #33275c; stroke: #fff; stroke-width: 1; }
 
 .pills { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 12px; }
 .pill { min-height: 44px; padding: 0 11px; border: 0; background: var(--surface); }

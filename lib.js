@@ -80,6 +80,16 @@ export const formatTime = seconds => {
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min`;
 };
 
+// Totals for a list of visits: walked kilometres and how far apart the two most distant places are.
+export function visitTotals(visits) {
+  let km = 0, apart = 0;
+  visits.forEach(({ place: p }, i) => {
+    if (p.c === 'trail') km += p.d ?? 0;
+    for (let j = 0; j < i; j++) apart = Math.max(apart, distanceKm(p, visits[j].place));
+  });
+  return { km, apart };
+}
+
 // Turns the routing service's steps into short English instructions, leaving out the ones that need no action.
 export function tripSteps(steps) {
   const out = [];

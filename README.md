@@ -16,6 +16,7 @@ A free map for finding castles, museums, lakes, viewpoints and day hikes in **Ge
 - **Find day hikes** with their route drawn on the map.
 - **Get directions** for walking, cycling or driving, with written steps.
 - **Fill your album.** Save places and add your own notes. When you've been somewhere, its stamp gets a postmark with the town and date.
+- **Look back on your year in stamps,** as a whole or month by month: places, countries, trail kilometres and a map that fills in.
 
 About 45,000 well-known places are shown at first, including day hikes of up to 25 km. Turn on **Show all** for about 198,000 more, including long-distance trails.
 

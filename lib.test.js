@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inArea, simplify, distanceKm, formatKm, parseKm, fold, foldQuery, safeUrl, parseBackup, formatTime, tripSteps } from './lib.js';
+import { inArea, simplify, distanceKm, formatKm, parseKm, fold, foldQuery, safeUrl, parseBackup, formatTime, tripSteps, visitTotals } from './lib.js';
 
 test('distance Berlin to Munich is about 504 km', () => {
   const d = distanceKm({ lat: 52.52, lon: 13.405 }, { lat: 48.137, lon: 11.575 });
@@ -32,6 +32,13 @@ test('search ignores accents and German spellings', () => {
 test('only web links are accepted', () => {
   assert.equal(safeUrl('www.burg-eltz.de'), 'https://www.burg-eltz.de/');
   for (const bad of ['javascript:alert(1)', '', 'nothing']) assert.equal(safeUrl(bad), undefined, bad);
+});
+test('visit totals count only trail lengths and find the widest gap', () => {
+  const at = (c, lat, d) => ({ place: { c, lat, lon: 7, d } });
+  assert.deepEqual(visitTotals([]), { km: 0, apart: 0 });
+  const { km, apart } = visitTotals([at('trail', 50, 12.5), at('castle', 52, 99), at('trail', 51), at('trail', 50.5, 4)]);
+  assert.equal(km, 16.5);
+  assert.equal(Math.round(apart), 222);
 });
 test('backups round-trip and bad entries are dropped', () => {
   const place = { id: 'w1', c: 'castle', n: 'Burg Eltz', wf: 'Château d’Eltz', wi: 'Castello di Eltz', ws: 'Castillo de Eltz', wc: 'Castell d’Eltz', lat: 50.2, lon: 7.3 };
