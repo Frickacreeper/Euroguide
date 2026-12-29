@@ -1,4 +1,4 @@
--- Euro-Guide mailbox: paste all of this into Supabase > SQL Editor and press Run. Running it again is safe.
+-- Wishpost mailbox: paste all of this into Supabase > SQL Editor and press Run. Running it again is safe.
 -- The tables are in a private schema; phones can only call the mail_ functions, which check the personal code.
 create schema if not exists mail;
 

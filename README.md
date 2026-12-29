@@ -1,10 +1,10 @@
-# Euro-Guide
+# Wishpost
 
 A free map for finding castles, museums, lakes, viewpoints and day hikes in **Germany, France, Switzerland, Austria and Spain**. It works on phones and computers, with no ads and no sign-up; only swapping postcards needs a name.
 
-### [Open Euro-Guide](https://frickacreeper.github.io/Euroguide/)
+### [Open Wishpost](https://frickacreeper.github.io/Wishpost/)
 
-![Four screens of Euro-Guide: places near the Louvre, Neuschwanstein Castle, the Walenpfad hiking trail, and directions to the Eiffel Tower](docs/screenshots.jpg)
+![Four screens of Wishpost: places near the Louvre, Neuschwanstein Castle, the Walenpfad hiking trail, and directions to the Eiffel Tower](docs/screenshots.jpg)
 
 ## What you can do
 
@@ -24,7 +24,7 @@ About 45,000 well-known places are shown at first, including day hikes of up to 
 
 ## Put it on your phone
 
-1. Open the [Euro-Guide link](https://frickacreeper.github.io/Euroguide/) on your phone.
+1. Open the [Wishpost link](https://frickacreeper.github.io/Wishpost/) on your phone.
 2. **Android (Chrome):** open the menu (⋮) and choose **Add to Home screen** or **Install app**.
    **iPhone (Safari):** tap **Share**, then **Add to Home Screen**. From then on, open it from the Home Screen: that app keeps its own saved places, separate from Safari.
 3. Open it once while you are online, so it can store the places on your phone.
@@ -64,8 +64,8 @@ A place takes one postcard every 30 days, and the free project has room for roug
 Plain HTML, CSS and JavaScript, with no build step and nothing to install. You need [Node.js](https://nodejs.org) for the tests and data, and [Python](https://www.python.org) for the local server.
 
 ```sh
-git clone https://github.com/Frickacreeper/Euroguide.git
-cd Euroguide
+git clone https://github.com/Frickacreeper/Wishpost.git
+cd Wishpost
 npm start   # then open http://127.0.0.1:8080
 npm test
 ```

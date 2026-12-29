@@ -1,4 +1,4 @@
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'lib.js', 'mail.js', 'config.js', 'manifest.webmanifest', 'icon-castle-192.png', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl-worker.js', 'vendor/maplibre-gl.css', 'vendor/jost-latin.woff2', 'vendor/jost-latin-ext.woff2', 'data/countries.json', 'data/de/notable.json', 'data/fr/notable.json', 'data/ch/notable.json', 'data/at/notable.json', 'data/es/notable.json', 'data/de/known.json', 'data/fr/known.json', 'data/ch/known.json', 'data/at/known.json', 'data/es/known.json'];
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'lib.js', 'mail.js', 'config.js', 'manifest.webmanifest', 'icon-pin-192.png', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl-worker.js', 'vendor/maplibre-gl.css', 'vendor/jost-latin.woff2', 'vendor/jost-latin-ext.woff2', 'data/countries.json', 'data/de/notable.json', 'data/fr/notable.json', 'data/ch/notable.json', 'data/at/notable.json', 'data/es/notable.json', 'data/de/known.json', 'data/fr/known.json', 'data/ch/known.json', 'data/at/known.json', 'data/es/known.json'];
 
 // All or nothing: after a dropped connection the old version stays whole, instead of old and new files being mixed.
 const refresh = () => caches.open('app').then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'no-cache' }))));
@@ -50,7 +50,7 @@ self.addEventListener('fetch', e => {
 });
 
 // A push message carries no text: server/notify.js only says that there is something.
-self.addEventListener('push', e => e.waitUntil(self.registration.showNotification('Euro-Guide', { body: 'A new postcard is in your mailbox', icon: 'icon-castle-192.png', tag: 'postcard' })));
+self.addEventListener('push', e => e.waitUntil(self.registration.showNotification('Wishpost', { body: 'A new postcard is in your mailbox', icon: 'icon-pin-192.png', tag: 'postcard' })));
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   e.waitUntil(self.clients.matchAll({ type: 'window' }).then(([open]) => open ? open.focus().then(c => c.navigate('./#mail')) : self.clients.openWindow('./#mail')));

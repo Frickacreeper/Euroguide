@@ -25,7 +25,7 @@ export async function handle(request, env, send = fetch) {
     const targets = await rpc('mail_push_targets', { p_secret: secret, p_id: id });
     const key = await crypto.subtle.importKey('jwk', keys.privateKey, CURVE, false, ['sign']);
     await Promise.allSettled(targets.map(async endpoint => {
-      const claim = `${text({ typ: 'JWT', alg: 'ES256' })}.${text({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 43200, sub: 'https://frickacreeper.github.io/Euroguide/' })}`;
+      const claim = `${text({ typ: 'JWT', alg: 'ES256' })}.${text({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 43200, sub: 'https://frickacreeper.github.io/Wishpost/' })}`;
       const signature = base64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(claim)));
       const res = await send(endpoint, { method: 'POST', headers: { TTL: '604800', Urgency: 'normal', Authorization: `vapid t=${claim}.${signature}, k=${keys.publicKey}` } });
       if (res.status === 404 || res.status === 410) await rpc('mail_push_gone', { p_endpoint: endpoint }); // the app was removed from that phone

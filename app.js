@@ -78,6 +78,7 @@ function toast(text) {
 // ---------- State ----------
 const places = new Map();
 const active = new Set();
+// Like the names in mail.js, this one is from when the app was called Euro-Guide. Changing them would lose what people saved.
 const COUNTRY_STORE = 'euro-guide-countries';
 const chosen = new Set((localStorage.getItem(COUNTRY_STORE) ?? '').split(' ').filter(c => COUNTRIES[c])); // empty means all countries
 let outlines = { type: 'FeatureCollection', features: [] };
@@ -255,7 +256,7 @@ function renderArea() {
     h('button', { class: 'btn', style: 'margin-bottom:10px', type: 'button', onclick: () => { $('search').value = ''; location.hash = ''; } }, 'Clear area'),
     h('p', { class: 'sub where' }, `${area.detail} · best known first`),
     list.length ? h('ul', { class: 'list' }, list.map(p => card(p, origin?.kind === 'me' ? origin : null)))
-      : emptyState('No places here', 'Euro-Guide covers Germany, France, Switzerland, Austria and Spain so far. Inside them, try Show all or other categories.'),
+      : emptyState('No places here', 'Wishpost covers Germany, France, Switzerland, Austria and Spain so far. Inside them, try Show all or other categories.'),
     moreButton(inside.length),
     chosen.size > 0 && h('p', { class: 'sub' }, `Only places in ${chosenNames().join(', ')} are shown.`), allCountries());
   loadThumbs(list);
@@ -336,14 +337,14 @@ const line = (icon, text, cls = 'sub') => h('span', { class: cls }, svg(icon), h
 const distance = text => { const [n, unit] = text.split(' '); return h('span', { class: 'den' }, n, ' ', h('small', {}, unit)); };
 // The round postmark on a visited place: its town along the top and the date in the middle.
 let marks = 0;
-function postmark({ on, town = 'Euro-Guide' }) {
+function postmark({ on, town = 'Wishpost' }) {
   const id = `arc${marks++}`, [year, month, day] = on?.split('-') ?? [];
   const date = on ? `${+day} ${new Date(on).toLocaleString('en', { month: 'short', timeZone: 'UTC' })}` : 'Visited';
   const el = document.createElement('template');
   el.innerHTML = `<svg class="mark" viewBox="0 0 128 104" role="img"><circle class="ink" cx="50" cy="52" r="40"/><g fill="none" stroke="currentColor" stroke-width="2.200"><circle cx="50" cy="52" r="38"/><circle cx="50" cy="52" r="25"/><path d="M90 34q10-6 19 0t19 0M90 46q10-6 19 0t19 0M90 58q10-6 19 0t19 0M90 70q10-6 19 0t19 0"/></g><path id="${id}" d="M22 52a28 28 0 0 1 56 0" fill="none"/><g fill="currentColor" text-anchor="middle" font-weight="700"><text font-size="${Math.min(10.5, 124 / town.length).toFixed(1)}"><textPath href="#${id}" startOffset="50%"></textPath></text><text x="50" y="${on ? 50 : 56}" font-size="11"></text><text x="50" y="62" font-size="11"></text></g></svg>`;
   const mark = el.content.firstChild, texts = mark.querySelectorAll('textPath, g > text:not(:first-child)');
   [town.toUpperCase(), date, year ?? ''].forEach((t, i) => { texts[i].textContent = t; });
-  mark.setAttribute('aria-label', ['Visited', town !== 'Euro-Guide' && town, on && `${date} ${year}`].filter(Boolean).join(', '));
+  mark.setAttribute('aria-label', ['Visited', town !== 'Wishpost' && town, on && `${date} ${year}`].filter(Boolean).join(', '));
   return mark;
 }
 function card(p, from, note) {
@@ -533,7 +534,7 @@ function renderYear() {
 async function exportBackup() {
   let cards;
   try { cards = await post.cardsForBackup(); } catch { toast('Your pictures could not be read, so no backup was made. Close the app and try again.'); return; }
-  const file = new File([JSON.stringify({ ...JSON.parse(backupText()), cards, account: post.account ?? undefined })], `euro-guide-backup-${today()}.json`, { type: 'application/json' });
+  const file = new File([JSON.stringify({ ...JSON.parse(backupText()), cards, account: post.account ?? undefined })], `wishpost-backup-${today()}.json`, { type: 'application/json' });
   // An app on an iPhone's home screen cannot download files, but it can share them, for example to Files.
   if (navigator.standalone && navigator.canShare?.({ files: [file] })) { navigator.share({ files: [file] }).catch(() => {}); return; }
   const url = URL.createObjectURL(file);
@@ -545,7 +546,7 @@ $('import-file').addEventListener('change', async e => {
   e.target.value = '';
   if (!file) return;
   let incoming, extra;
-  try { const text = await file.text(); incoming = parseBackup(text, Object.keys(CATS)); extra = JSON.parse(text); } catch { toast('That file is not a Euro-Guide backup.'); return; }
+  try { const text = await file.text(); incoming = parseBackup(text, Object.keys(CATS)); extra = JSON.parse(text); } catch { toast('That file is not a Wishpost backup.'); return; }
   const before = { ...saved };
   for (const [id, s] of Object.entries(incoming)) {
     const mine = saved[id];
@@ -582,7 +583,7 @@ function renderPlace(p) {
       h('button', { class: `btn${s?.visited ? ' done' : ''}`, type: 'button', 'aria-pressed': String(!!s?.visited), onclick: () => { const visited = !saved[p.id]?.visited; update(p, { visited, on: visited ? today() : undefined, town: undefined }); drawActions(); findTown(); } }, svg(ICONS.check), s?.visited ? 'Visited' : 'I’ve been here'),
       s?.visited && h('label', { class: 'postdate' }, 'Postmark date', h('input', { type: 'date', value: s.on, max: today(), onchange: e => { update(p, { on: e.target.value || undefined }); drawActions(); } }))].filter(Boolean));
   };
-  // The town is looked up once; without internet the postmark says Euro-Guide until the place is opened again.
+  // The town is looked up once; without internet the postmark says Wishpost until the place is opened again.
   const findTown = async () => {
     if (!saved[p.id]?.visited || saved[p.id].town) return;
     try {
@@ -855,7 +856,7 @@ function renderFriends() {
       h('p', { class: 'sub' }, `You are ${post.account.name}. You need this code to open your mailbox on a new phone, and it is in your backup too. Keep it to yourself: anyone who has it can read your postcards.`)));
   Promise.all([post.rpc('invite'), import('./vendor/qrcode.js')]).then(([invite, { default: qrcode }]) => {
     const qr = qrcode(0, 'M');
-    qr.addData(`EUROGUIDE:${invite}`);
+    qr.addData(`WISHPOST:${invite}`);
     qr.make();
     const n = qr.getModuleCount();
     let d = '';
@@ -865,7 +866,7 @@ function renderFriends() {
     code.replaceChildren(el.content.firstChild);
     share.disabled = false;
     share.onclick = async () => {
-      const text = `Add me on Euro-Guide (${location.href.split('#')[0]}): open Mailbox, Friends, Scan their code, and type ${spaced(invite)}`;
+      const text = `Add me on Wishpost (${location.href.split('#')[0]}): open Mailbox, Friends, Scan their code, and type ${spaced(invite)}`;
       try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast('Copied. Paste it in a message to your friend.'); } } catch { /* closed without sending */ }
     };
   }, () => code.replaceChildren(h('span', {}, 'Your code needs internet.')));
@@ -945,8 +946,8 @@ async function renderScan() {
         const text = jsQR(paper.getImageData(0, 0, w, t).data, w, t, { inversionAttempts: 'dontInvert' })?.data;
         if (text && text !== last) {
           last = text;
-          const code = /^EUROGUIDE:([0-9A-F]{12})$/.exec(text)?.[1];
-          if (code) await addFriend(code); else toast('That is not a Euro-Guide friend code.');
+          const code = /^WISHPOST:([0-9A-F]{12})$/.exec(text)?.[1];
+          if (code) await addFriend(code); else toast('That is not a Wishpost friend code.');
         }
       }
       await new Promise(r => setTimeout(r, 150));

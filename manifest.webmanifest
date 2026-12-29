@@ -1,13 +1,14 @@
 {
-  "name": "Euro-Guide",
-  "short_name": "Euro-Guide",
+  "name": "Wishpost",
+  "short_name": "Wishpost",
   "description": "Sights and hiking trails in Germany, France, Switzerland, Austria and Spain",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#d5dfe3",
   "theme_color": "#17304f",
   "icons": [
-    { "src": "icon-castle-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "icon-castle-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "icon-pin-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-pin-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-pin-round-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
