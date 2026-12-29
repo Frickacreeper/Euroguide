@@ -825,7 +825,7 @@ function renderCard(id) {
   const want = saved[c.place.id]?.want;
   show(name ? `From ${name}` : 'Your postcard', titleRow(name ? `From ${name}` : 'Your postcard', leaveCard),
     postcard({ ...c, photo: alt => cardPhoto(id, alt), message: h('p', { class: 'written' }, c.message), from: name ?? 'you', to: name ? 'you' : c.state === 'album' ? 'your album' : sent ? plural(sent.friends, 'friend') : 'your friends' }),
-    !name && c.state === 'waiting' && h('p', { class: 'sub centre' }, 'Waiting for internet. It goes out the next time the app is open and online.'),
+    !name && c.state === 'waiting' && h('p', { class: 'sub centre' }, navigator.onLine ? 'On its way to your friends…' : 'Waiting for internet. It goes out the next time the app is open and online.'),
     h('div', { class: 'actions' }, name && h('button', { class: `btn${want ? ' saved' : ''}`, type: 'button', 'aria-pressed': String(!!want), onclick: () => { update(c.place, { want: !want }); render(); } }, svg(want ? ICONS.star : ICONS.starEmpty), want ? 'Saved' : 'Want to go too'),
       h('a', { class: 'btn', href: `#place/${c.place.id}` }, svg(ICONS.pin), 'Open place')),
     name && [h('h2', {}, c.stamp ? 'Your reply' : 'Stamp a reply'), h('div', { class: 'rubbers' }, Object.keys(REPLIES).map(text => h('button', { type: 'button', 'aria-pressed': String(c.stamp === text), onclick: () => reply(text) }, rubber(text))))],

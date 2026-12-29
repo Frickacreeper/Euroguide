@@ -1,6 +1,6 @@
 # Euro-Guide
 
-A free map for finding castles, museums, lakes, viewpoints and day hikes in **Germany, France, Switzerland, Austria and Spain**. It works on phones and computers, with no account and no ads.
+A free map for finding castles, museums, lakes, viewpoints and day hikes in **Germany, France, Switzerland, Austria and Spain**. It works on phones and computers, with no ads and no sign-up; only swapping postcards needs a name.
 
 ### [Open Euro-Guide](https://frickacreeper.github.io/Euroguide/)
 
@@ -17,6 +17,7 @@ A free map for finding castles, museums, lakes, viewpoints and day hikes in **Ge
 - **Get directions** for walking, cycling or driving, with written steps.
 - **Fill your album.** Save places and add your own notes. When you've been somewhere, its stamp gets a postmark with the town and date.
 - **Take a picture at a place** and write on the back of the postcard. Your picture becomes the place's stamp, and all your postcards are together in the **Mailbox**.
+- **Swap postcards with friends.** Scan each other's QR code in **Mailbox → Friends**. Every postcard you send goes to all your friends, and they can stamp a reply. Each place takes one postcard every 30 days.
 - **Look back on your year in stamps,** as a whole or month by month: places, countries, trail kilometres and a map that fills in.
 
 About 45,000 well-known places are shown at first, including day hikes of up to 25 km. Turn on **Show all** for about 198,000 more, including long-distance trails.
@@ -37,7 +38,7 @@ Place lists, search and your saved places still work, and saved places keep thei
 ## Your data
 
 - Saved places, notes and pictures stay in your browser. **Clearing your browser data deletes them,** so save a backup file now and then with the export button (↑) on the **Album** page. Pictures are made smaller, and hidden details such as the exact position are removed.
-- If the friends' mailbox is [switched on](#switch-on-the-friends-mailbox), postcards you send are stored in its Supabase project, where only you and the friends you sent them to can open them in the app. Whoever runs the project can see everything in it. The backup file then also holds your personal code, so keep it to yourself.
+- Postcards you send are stored in the Supabase project of [the friends' mailbox](#the-friends-mailbox), where only you and the friends you sent them to can open them in the app. Whoever runs the project can see everything in it. The backup file also holds your personal code, so keep it to yourself.
 - Your location is used only after you tap **Near me** or **Directions** and allow it.
 - Some features use outside services. Directions send your start and destination to the FOSSGIS routing service, which logs requests. Town search sends the text you search for to Nominatim, and marking a place as visited or taking a picture there asks it which town the place is in. The map, photos and descriptions load from OpenFreeMap and Wikipedia, and routes of lesser-known trails from Overpass.
 
@@ -47,9 +48,9 @@ Place lists, search and your saved places still work, and saved places keep thei
 - Directions don't include live traffic, trains or buses, and don't follow you as you move. Every route has an **Open in Google Maps** button for that.
 - Some descriptions are only available in German, French, Italian, Spanish or Catalan.
 
-## Switch on the friends' mailbox
+## The friends' mailbox
 
-Friends scan each other's QR code, and every postcard then goes to all your friends. This needs a small server, which is free at [Supabase](https://supabase.com). Until it is connected, the app hides everything about friends. To set it up:
+Postcards travel through a small server, which is free at [Supabase](https://supabase.com). To run your own copy of the app, set up your own server. Without one (empty values in `config.js`), the app hides everything about friends.
 
 1. Make a free account and a new project on [supabase.com](https://supabase.com). Choose a region in Europe.
 2. Open **SQL Editor**, paste all of [`server/setup.sql`](server/setup.sql), and press **Run**.
