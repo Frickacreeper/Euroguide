@@ -56,18 +56,36 @@ export function safeUrl(text) {
   } catch { return undefined; }
 }
 
+// Places in backups and on friends' postcards come from outside the app: keep only the known fields, or nothing if it is not a place.
+export function cleanPlace(id, p, categories) {
+  if (!/^[nwr]\d+$/.test(id) || !p || typeof p.n !== 'string' || !categories.includes(p.c) ||
+    !(Math.abs(p.lat) <= 90) || !(Math.abs(p.lon) <= 180)) return;
+  const place = { id, c: p.c, n: p.n, lat: +p.lat, lon: +p.lon };
+  for (const k of ['e', 'we', 'wd', 'wf', 'wi', 'ws', 'wc', 'h', 'u', 's']) if (typeof p[k] === 'string') place[k] = p[k];
+  for (const k of ['d', 'r']) if (typeof p[k] === 'number') place[k] = p[k];
+  return place;
+}
+// One of your own postcards from a backup.
+export function cleanCard(c, categories) {
+  const place = cleanPlace(c?.place?.id, c?.place, categories);
+  if (!place || !/^[0-9a-f-]{36}$/.test(c.id) || isNaN(new Date(c.at)) || typeof c.at !== 'string') return;
+  return { id: c.id, place, at: c.at, message: typeof c.message === 'string' ? c.message.slice(0, 500) : '', town: typeof c.town === 'string' ? c.town : undefined,
+    state: ['waiting', 'sent'].includes(c.state) ? c.state : 'album', gone: c.gone === 'waiting' ? 'waiting' : !!c.gone };
+}
+// One postcard per place every 30 days. Given the times of earlier ones, returns when the next may be sent, or null for now.
+export function mayPost(times, now = Date.now()) {
+  const next = Math.max(...times.map(t => new Date(t).getTime())) + 30 * 864e5;
+  return next > now ? new Date(next) : null;
+}
+
 // Backups come from outside the app: keep only well-formed entries, throw if it is not a backup at all.
 export function parseBackup(text, categories) {
   const data = JSON.parse(text);
   if (data?.app !== 'travel-map' || !data.saved || typeof data.saved !== 'object') throw new Error('Not a Euro-Guide backup');
   const out = {};
   for (const [id, s] of Object.entries(data.saved)) {
-    const p = s?.place;
-    if (!/^[nwr]\d+$/.test(id) || !p || typeof p.n !== 'string' || !categories.includes(p.c) ||
-      !(Math.abs(p.lat) <= 90) || !(Math.abs(p.lon) <= 180)) continue;
-    const place = { id, c: p.c, n: p.n, lat: +p.lat, lon: +p.lon };
-    for (const k of ['e', 'we', 'wd', 'wf', 'wi', 'ws', 'wc', 'h', 'u', 's']) if (typeof p[k] === 'string') place[k] = p[k];
-    for (const k of ['d', 'r']) if (typeof p[k] === 'number') place[k] = p[k];
+    const place = cleanPlace(id, s?.place, categories);
+    if (!place) continue;
     out[id] = { place, want: !!s.want, visited: !!s.visited, note: typeof s.note === 'string' ? s.note : '' };
     if (/^\d{4}-\d\d-\d\d$/.test(s.on) && !isNaN(new Date(s.on))) out[id].on = s.on;
     if (s.town && typeof s.town === 'string') out[id].town = s.town;

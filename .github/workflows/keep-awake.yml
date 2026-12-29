@@ -1,0 +1,22 @@
+# A free Supabase project falls asleep after a week without visitors, so this looks in twice a week.
+# It does nothing until config.js is filled in. GitHub stops it after 60 days without a commit; the Actions page can switch it back on.
+name: Keep the mailbox awake
+on:
+  schedule:
+    - cron: '17 5 * * 1,4'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  visit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          node --input-type=module -e "
+            const { MAIL } = await import(process.cwd() + '/config.js');
+            if (!MAIL.url) process.exit();
+            const res = await fetch(MAIL.url + '/rest/v1/rpc/mail_box', { method: 'POST', headers: { apikey: MAIL.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_secret: 'nobody' }) });
+            const text = await res.text();
+            if (!text.includes('no account')) { console.error(res.status, text); process.exit(1); }
+          "

@@ -1,5 +1,6 @@
 import { Map as MapView, Marker, NavigationControl, LngLatBounds, setWorkerUrl } from './vendor/maplibre-gl.js';
-import { inArea, simplify, distanceKm, formatKm, fold, foldQuery, safeUrl, parseBackup, formatTime, tripSteps, visitTotals } from './lib.js';
+import { inArea, simplify, distanceKm, formatKm, fold, foldQuery, safeUrl, parseBackup, formatTime, tripSteps, visitTotals, cleanPlace } from './lib.js';
+import * as post from './mail.js';
 
 setWorkerUrl(new URL('vendor/maplibre-gl-worker.js', location.href).href);
 
@@ -33,6 +34,11 @@ const ICONS = {
   clock: '<path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4v5l3.500 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   link: '<path d="M10 14 20 4m-6 0h6v6M18 14v6H4V6h6" fill="none" stroke="currentColor" stroke-width="2"/>',
   area: '<path d="M12 2.500 20.500 8 18 20 7 21.500 3 11z" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linejoin="round" stroke-dasharray="4 2.500"/>',
+  camera: '<path d="M3 7.500h4l2-3h6l2 3h4v12H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.600" fill="none" stroke="currentColor" stroke-width="2"/>',
+  mail: '<path d="M3 5.500h18v13H3zM3 6l9 7 9-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+  send: '<path d="M2.500 11 21.500 3l-6 18-4-7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+  people: '<circle cx="8.500" cy="8" r="3.500"/><path d="M2 20c0-4.500 3-7 6.500-7s6.500 2.500 6.500 7zM15.500 4.800a3.400 3.400 0 0 1 0 6.400M17 13.300c3 .7 5 3 5 6.700h-4"/>',
+  scan: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M4 12h16" fill="none" stroke="currentColor" stroke-width="2.200"/>',
   map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
 };
 const DIFFICULTY = {
@@ -269,7 +275,7 @@ async function loadThumbs(list) {
       try {
         const { query } = await getJson(`https://${lang}.wikipedia.org/w/api.php?${q}`);
         const src = new Map(query.pages.map(x => [x.title, x.thumbnail?.source]));
-        for (const p of batch) thumbs.set(p.id, src.get(wikiOf(p)[1]));
+        for (const p of batch) if (!thumbs.has(p.id)) thumbs.set(p.id, src.get(wikiOf(p)[1]));
       } catch { return; }
     }
   }));
@@ -524,8 +530,10 @@ function renderYear() {
     undated > 0 && h('p', { class: 'sub' }, `${undated} visited ${undated === 1 ? 'place has' : 'places have'} no date yet, so ${undated === 1 ? 'it is' : 'they are'} not counted here. Open ${undated === 1 ? 'it' : 'one'} from the album to set its postmark date.`));
   loadThumbs(list.map(s => s.place));
 }
-function exportBackup() {
-  const file = new File([backupText()], `euro-guide-backup-${today()}.json`, { type: 'application/json' });
+async function exportBackup() {
+  let cards;
+  try { cards = await post.cardsForBackup(); } catch { toast('Your pictures could not be read, so no backup was made. Close the app and try again.'); return; }
+  const file = new File([JSON.stringify({ ...JSON.parse(backupText()), cards, account: post.account ?? undefined })], `euro-guide-backup-${today()}.json`, { type: 'application/json' });
   // An app on an iPhone's home screen cannot download files, but it can share them, for example to Files.
   if (navigator.standalone && navigator.canShare?.({ files: [file] })) { navigator.share({ files: [file] }).catch(() => {}); return; }
   const url = URL.createObjectURL(file);
@@ -536,15 +544,21 @@ $('import-file').addEventListener('change', async e => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
-  let incoming;
-  try { incoming = parseBackup(await file.text(), Object.keys(CATS)); } catch { toast('That file is not a Euro-Guide backup.'); return; }
+  let incoming, extra;
+  try { const text = await file.text(); incoming = parseBackup(text, Object.keys(CATS)); extra = JSON.parse(text); } catch { toast('That file is not a Euro-Guide backup.'); return; }
   const before = { ...saved };
   for (const [id, s] of Object.entries(incoming)) {
     const mine = saved[id];
     saved[id] = mine ? { ...mine, want: mine.want || s.want, visited: mine.visited || s.visited, on: mine.on ?? s.on, town: mine.town ?? s.town, note: mine.note || s.note } : s;
   }
   if (!writeSaved()) { saved = before; return; }
-  toast(`Imported ${Object.keys(incoming).length} places. Your existing notes were kept.`);
+  let added = 0;
+  try {
+    added = await post.importCards(extra.cards, KINDS);
+    for (const s of Object.values(saved)) await showOwnPicture(s.place);
+    if (post.online && !post.account && extra.account?.secret) { await post.signIn(String(extra.account.secret)); syncMail(); }
+  } catch { toast('Your places are back, but not all pictures or your mailbox. Import the file again when you’re online.'); render(); drawPins(); return; }
+  toast(`Imported ${Object.keys(incoming).length} places${added ? ` and ${plural(added, 'postcard')}` : ''}. Your existing notes were kept.`);
   render(); drawPins();
 });
 
@@ -552,7 +566,7 @@ function renderPlace(p) {
   const [, label, color, icon] = CATS[p.c], trail = p.c === 'trail', w = wikiOf(p);
   const from = origin?.kind === 'me' ? origin : null;
   const away = from && formatKm(distanceKm(from, p));
-  const back = h('button', { class: 'back', type: 'button', onclick: closePlace }, svg(ICONS.back), h('span', {}, cameFrom === '#saved' ? 'Back to album' : cameFrom.startsWith('#year') ? 'Back to your year' : 'Back to map'));
+  const back = h('button', { class: 'back', type: 'button', onclick: closePlace }, svg(ICONS.back), h('span', {}, cameFrom === '#saved' ? 'Back to album' : cameFrom.startsWith('#year') ? 'Back to your year' : cameFrom === '#mail' ? 'Back to mailbox' : 'Back to map'));
   const hero = h('div', { class: 'hero' }, svg(icon)), mark = h('div', { class: 'mark-slot' });
   const about = h('div', {}, w && h('div', { class: 'skeleton' }));
   const length = h('span', {}, p.d ? `${p.d} km` : 'Length unknown');
@@ -572,8 +586,7 @@ function renderPlace(p) {
   const findTown = async () => {
     if (!saved[p.id]?.visited || saved[p.id].town) return;
     try {
-      const { address: a = {} } = await getJson(`https://nominatim.openstreetmap.org/reverse?${new URLSearchParams({ lat: p.lat, lon: p.lon, zoom: 10, format: 'jsonv2', 'accept-language': 'en' })}`);
-      const town = a.city ?? a.town ?? a.village ?? a.municipality ?? a.county;
+      const town = await townOf(p);
       if (town && saved[p.id]?.visited) { update(p, { town }); drawActions(); }
     } catch { /* the postmark works without a town */ }
   };
@@ -587,7 +600,7 @@ function renderPlace(p) {
       h('div', { class: 'detail-info' },
         trail && [mark, h('h1', {}, p.e ?? p.n), p.e && h('div', { class: 'sub' }, p.n), h('div', { class: 'meta' }, line(icon, label, 'cat')),
           h('div', { class: 'meta strong' }, h('span', {}, svg(ICONS.length), length), p.s && line(ICONS.level, DIFFICULTY[p.s] ?? p.s, ''), away && line(ICONS.pin, `${away} to middle`, ''))].filter(Boolean),
-        status, about,
+        pictures(p), status, about,
         trail && h('div', { class: 'banner' }, svg(ICONS.warn), h('div', {}, h('b', {}, 'Check local trail conditions'), h('div', {}, 'Routes can be closed or changed. In March, higher routes can be snowy.'))),
         (hours || site) && h('div', { class: 'facts' },
           hours && h('div', {}, svg(ICONS.clock), h('div', {}, h('b', {}, 'Opening hours'), h('div', {}, hours), h('div', { class: 'sub' }, 'May be out of date. Check before you go.'))),
@@ -598,12 +611,13 @@ function renderPlace(p) {
   content.scrollTop = 0;
   if (saved[p.id]?.want || saved[p.id]?.visited) keepOffline(p); // fills in anything that failed when it was saved
 
-  const current = () => shownPlace === p && !going;
+  const current = () => shownPlace === p && !going, own = ownPicture(p);
+  if (own) post.photoUrl(own.id).then(src => { if (current()) hero.append(photo(src)); }, () => {});
   if (w) getJson(summaryUrl(w)).then(s => {
     if (!current()) return;
-    if (s.thumbnail) hero.append(photo(heroPhoto(s)));
+    if (s.thumbnail && !own) hero.append(photo(heroPhoto(s)));
     about.replaceChildren(h('p', { lang: w[0] }, s.extract ?? ''),
-      h('p', { class: 'sub' }, h('a', { href: `https://${w[0]}.wikipedia.org/wiki/${encodeURIComponent(w[1].replace(/ /g, '_'))}`, target: '_blank', rel: 'noopener' }, 'Text and photo from Wikipedia'), ' (CC BY-SA)'));
+      h('p', { class: 'sub' }, h('a', { href: `https://${w[0]}.wikipedia.org/wiki/${encodeURIComponent(w[1].replace(/ /g, '_'))}`, target: '_blank', rel: 'noopener' }, own ? 'Text from Wikipedia' : 'Text and photo from Wikipedia'), ' (CC BY-SA)'));
   }).catch(() => { if (current()) about.replaceChildren(h('p', { class: 'sub' }, 'Description unavailable right now.')); });
 
   if (trail) {
@@ -631,7 +645,7 @@ const today = () => new Date().toLocaleDateString('sv'); // the local date as 20
 function noteBox(p) {
   return h('textarea', { id: 'note', placeholder: p.c === 'trail' ? 'Add a note (e.g. sections to hike, where to start)…' : 'Add a note (e.g. best time to visit, travel ideas)…', oninput: e => update(p, { note: e.target.value }) }, saved[p.id]?.note ?? '');
 }
-let cameFrom = '';
+let cameFrom = ''; // the list or page an opened place goes back to
 const closePlace = () => back(cameFrom);
 // Goes back in the browser's history when that is where the target is, so the phone's Back button does not reopen what was closed.
 const visits = [location.hash];
@@ -642,6 +656,334 @@ function dropHash() {
   if (location.hash) history.replaceState(null, '', location.pathname);
   visits[visits.length - 1] = '';
 }
+
+// ---------- Pictures and postcards ----------
+const REPLIES = { WOW: '#b8302a', LOVELY: '#234f8c', 'TAKE ME TOO': '#2c7a3c', JEALOUS: '#6a3fb5' };
+const KINDS = Object.keys(CATS), COLORS = Object.values(CATS).map(c => c[2]);
+const inMail = () => /^#(mail|card|friends|scan|picture)/.test(location.hash);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const localDay = at => new Date(at).toLocaleDateString('sv');
+function when(at) {
+  const day = localDay(at);
+  if (day === today()) return 'Today';
+  if (day === localDay(Date.now() - 864e5)) return 'Yesterday';
+  return new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: day.slice(0, 4) === today().slice(0, 4) ? undefined : 'numeric' });
+}
+const titleRow = (title, onBack, ...more) => h('div', { class: 'title-row' }, onBack && h('button', { class: 'round', type: 'button', 'aria-label': 'Back', onclick: onBack }, svg(ICONS.back)), h('h1', {}, title), ...more);
+const nameOf = id => post.box.friends.find(f => f.id === id)?.nickname ?? 'A friend';
+const ownPicture = p => post.mine().find(c => c.place.id === p.id);
+function cardPhoto(id, alt = '') {
+  const img = h('img', { alt });
+  post.photoUrl(id).then(src => { img.src = src; }, () => img.replaceWith(svg(ICONS.camera)));
+  return img;
+}
+// Your own newest picture takes the place of the one from Wikipedia.
+async function showOwnPicture(place) {
+  const own = ownPicture(place);
+  try { if (own) thumbs.set(place.id, await post.photoUrl(own.id)); else thumbs.delete(place.id); } catch { /* not on this phone and offline */ }
+}
+async function townOf(p) {
+  const { address: a = {} } = await getJson(`https://nominatim.openstreetmap.org/reverse?${new URLSearchParams({ lat: p.lat, lon: p.lon, zoom: 10, format: 'jsonv2', 'accept-language': 'en' })}`);
+  return a.city ?? a.town ?? a.village ?? a.municipality ?? a.county;
+}
+
+let draft = null, pictureFor, cardsReady = false;
+function takePicture(p) { pictureFor = p; $('camera').click(); }
+$('camera').addEventListener('change', async e => {
+  const file = e.target.files[0], p = pictureFor;
+  e.target.value = '';
+  if (!file) return;
+  let photo;
+  try { photo = await post.shrink(file); } catch { toast('That picture could not be opened.'); return; }
+  if (draft?.place.id !== p.id) {
+    const mineNow = draft = { place: cleanPlace(p.id, p, KINDS), message: '', town: saved[p.id]?.town };
+    // How far away you are. Without a position you may still send: inside a castle there often is none.
+    draft.near = post.online ? locate().then(async me => { mineNow.away = distanceKm(me, await tripEnd(p, me)); }, () => {}) : Promise.resolve();
+    draft.named = draft.town ? Promise.resolve() : townOf(p).then(town => { mineNow.town = town; }, () => {});
+  }
+  if (draft.url) URL.revokeObjectURL(draft.url);
+  Object.assign(draft, { photo, url: URL.createObjectURL(photo) });
+  if (location.hash === '#picture') render(); else location.hash = 'picture';
+});
+// shortcut: one distance for every place, and a longer one for lakes, whose point is in the middle; use outlines if big places get refused
+const tooFar = ({ place, away }) => away > (place.c === 'lake' ? 15 : 2);
+
+function postcard({ photo, place, town, at, message, from, to }) {
+  const [, , color] = CATS[place.c];
+  return h('div', { class: 'postcard', color },
+    h('div', { class: 'front' }, photo(`Picture of ${place.e ?? place.n}`), h('div', { class: 'name' }, h('b', {}, place.e ?? place.n), town)),
+    h('div', { class: 'backside' }, message,
+      h('div', { class: 'address' }, h('div', { class: 'little' }, h('span', { class: 'stamp' }, photo('')), postmark({ on: localDay(at), town: town || undefined })),
+        h('div', {}, h('span', {}, `To: ${to}`), h('span', {}, `From: ${from}`)))));
+}
+function renderPicture() {
+  const d = draft, friends = post.account ? post.box.friends.length : 0, next = post.nextPost(d.place);
+  const text = h('textarea', { class: 'written', id: 'message', maxlength: 500, 'aria-label': 'Message', placeholder: 'Write something, if you like…', oninput: e => { d.message = e.target.value; } }, d.message);
+  const actions = h('div', {});
+  const draw = () => {
+    const send = friends > 0 && !next && !tooFar(d);
+    const why = !post.online ? 'It goes in your album and your mailbox.'
+      : !friends ? 'It goes in your album. Add friends in your mailbox to send postcards.'
+      : next ? `You already sent a postcard from here. The next one can go out on ${next.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}. Until then, pictures of this place go only in your album.`
+      : tooFar(d) ? `You are ${formatKm(d.away)} from here. Postcards can only be sent from the place itself, so this one goes only in your album.`
+      : `Goes to ${friends === 1 ? nameOf(post.box.friends[0].id) : `all ${friends} friends`}`;
+    const go = h('button', { class: 'btn post', type: 'button', onclick: async () => {
+      go.disabled = true;
+      if (send) {
+        await Promise.race([d.near, new Promise(r => setTimeout(r, 8000))]);
+        if (tooFar(d)) { draw(); return; }
+      }
+      if (draft === d && !await keepPicture(send)) go.disabled = false;
+    } }, svg(send ? ICONS.send : ICONS.check), send ? 'Send' : 'Save');
+    actions.replaceChildren(h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => takePicture(d.place) }, svg(ICONS.camera), 'Retake'), go), h('p', { class: 'sub centre', role: 'status' }, why));
+  };
+  draw();
+  d.near.then(() => { if (actions.isConnected && tooFar(d)) draw(); });
+  const sheet = postcard({ ...d, photo: alt => h('img', { src: d.url, alt }), at: Date.now(), message: text, from: 'you', to: friends ? plural(friends, 'friend') : 'your album' });
+  if (!d.town) d.named.then(() => { // filled in by itself, so that the keyboard stays open while you write
+    if (!d.town) return;
+    sheet.querySelector('.name').append(d.town);
+    sheet.querySelector('.mark').replaceWith(postmark({ on: today(), town: d.town }));
+  });
+  show('Write your postcard', titleRow('Write your postcard', () => back(`#place/${d.place.id}`)), sheet, actions);
+}
+async function keepPicture(send) {
+  const { place, photo, message, town } = draft, id = crypto.randomUUID();
+  try { await post.saveCard({ id, place, message: message.trim(), town, at: new Date().toISOString(), state: send ? 'waiting' : 'album' }, photo); } catch {
+    toast('Could not save the picture: this browser’s storage is full or blocked.');
+    return false;
+  }
+  URL.revokeObjectURL(draft.url);
+  draft = null;
+  navigator.storage?.persist?.();
+  if (!saved[place.id]?.visited) update(place, { visited: true, on: today(), town });
+  await showOwnPicture(place);
+  if (location.hash === '#picture') { // the phone's Back button then goes to the place, not to the empty writing page
+    history.replaceState(null, '', `#card/${id}`);
+    visits[visits.length - 1] = location.hash;
+    navigate();
+  }
+  if (send) syncMail();
+  return true;
+}
+function pictures(p) {
+  const list = post.mine().filter(c => c.place.id === p.id), open = draft?.place.id === p.id;
+  const slots = [h('button', { class: 'slot hot', type: 'button', onclick: () => { if (open) location.hash = 'picture'; else takePicture(p); } }, svg(ICONS.camera), open ? 'Finish your postcard' : 'Take a picture'),
+    ...list.map(c => h('a', { class: 'slot', href: `#card/${c.id}`, 'aria-label': `Your picture, ${when(c.at)}` }, cardPhoto(c.id)))];
+  while (slots.length < 3) slots.push(h('span', { class: 'slot' }));
+  return [h('div', { class: 'album' }, h('h2', {}, 'Your pictures')), h('div', { class: 'slots' }, slots)];
+}
+
+// ---------- Mailbox ----------
+let mailFrom = 'all';
+function renderMail() {
+  const all = [...post.box.got, ...post.mine()].sort((a, b) => new Date(b.at) - new Date(a.at));
+  const senders = [...new Set(all.map(c => c.from ?? 'you'))];
+  if (!senders.includes(mailFrom)) mailFrom = 'all';
+  const list = all.filter(c => mailFrom === 'all' || (c.from ?? 'you') === mailFrom), months = new Map();
+  for (const c of list.slice(0, limit)) {
+    const [year, month] = localDay(c.at).split('-'), name = `${MONTHS[month - 1]}${year === today().slice(0, 4) ? '' : ` ${year}`}`;
+    if (!months.has(name)) months.set(name, []);
+    months.get(name).push(c);
+  }
+  const pill = (id, label) => h('button', { class: 'pill', type: 'button', 'aria-pressed': String(mailFrom === id), onclick: () => { mailFrom = id; limit = PAGE; render(); } }, label);
+  show('Mailbox', titleRow('Mailbox', null, post.online && h('a', { class: 'btn', href: '#friends' }, svg(ICONS.people), 'Friends')),
+    post.account && post.canNotify() && h('button', { class: 'btn wide', type: 'button', onclick: async () => {
+      try { toast(await post.notifyMe() ? 'You’ll hear when a postcard arrives.' : 'Notifications are switched off for this app.'); } catch { toast('Notifications could not be switched on. Try again later.'); }
+      render();
+    } }, svg(ICONS.mail), 'Tell me when a postcard arrives'),
+    senders.length > 1 && h('div', { class: 'pills' }, pill('all', 'Everyone'), senders.map(id => pill(id, id === 'you' ? 'You' : nameOf(id)))),
+    [...months].map(([month, cards]) => h('section', {},
+      h('div', { class: 'album' }, h('h2', {}, month), h('span', { class: 'sub' }, cards.some(c => c.seen === false) ? `${cards.filter(c => c.seen === false).length} new` : plural(cards.length, 'postcard'))),
+      h('ul', { class: 'list' }, cards.map(c => {
+        const [, , color] = CATS[c.place.c], fresh = c.seen === false;
+        return h('li', { class: 'card', color }, h('a', { class: 'open', href: `#card/${c.id}` },
+          h('span', { class: 'stamp' }, h('span', { class: 'thumb' }, cardPhoto(c.id)), h('span', { class: fresh ? 'who fresh' : 'who' }, c.from ? nameOf(c.from) : 'You', fresh && h('span', { class: 'hidden' }, ', new')),
+            h('span', { class: 'cap' }, h('b', {}, c.place.e ?? c.place.n), h('span', { class: 'cat' }, c.state === 'waiting' ? 'Waiting to be sent' : when(c.at))))));
+      })))),
+    moreButton(list.length),
+    !all.length && emptyState('No postcards yet', post.online && !post.box.friends.length ? 'Pictures you take at a place land here. Add friends to swap postcards with them.' : 'Open a place you’re at and tap “Take a picture”. Your postcard lands here.'));
+}
+const rubber = text => h('span', { class: 'rubber', color: REPLIES[text] }, text);
+function renderCard(id) {
+  const own = post.cards.get(id), c = own && !own.gone ? own : post.box.got.find(x => x.id === id);
+  if (!c) { toast('That postcard is no longer there.'); location.hash = 'mail'; return; }
+  const sent = post.box.sent.find(x => x.id === id), name = c.from && nameOf(c.from);
+  if (c.seen === false) { c.seen = true; drawNav(); post.rpc('seen', { p_id: id }).catch(() => {}); }
+  const remove = async () => {
+    if (!confirm(!c.from && c.state !== 'album' ? 'Delete this postcard? It also disappears from your friends’ mailboxes.' : 'Delete this postcard?')) return;
+    try { await post.removeCard(id); } catch { toast('It could not be deleted. Check your connection.'); return; }
+    if (!c.from) { await showOwnPicture(c.place); syncMail(); }
+    if (location.hash === `#card/${id}`) leaveCard();
+  };
+  const reply = async text => {
+    const before = c.stamp;
+    c.stamp = text;
+    render();
+    try { await post.rpc('reply', { p_id: id, p_stamp: text }); } catch { c.stamp = before; toast('Your reply could not be sent. Check your connection.'); if (location.hash === `#card/${id}`) render(); }
+  };
+  const want = saved[c.place.id]?.want;
+  show(name ? `From ${name}` : 'Your postcard', titleRow(name ? `From ${name}` : 'Your postcard', leaveCard),
+    postcard({ ...c, photo: alt => cardPhoto(id, alt), message: h('p', { class: 'written' }, c.message), from: name ?? 'you', to: name ? 'you' : c.state === 'album' ? 'your album' : sent ? plural(sent.friends, 'friend') : 'your friends' }),
+    !name && c.state === 'waiting' && h('p', { class: 'sub centre' }, 'Waiting for internet. It goes out the next time the app is open and online.'),
+    h('div', { class: 'actions' }, name && h('button', { class: `btn${want ? ' saved' : ''}`, type: 'button', 'aria-pressed': String(!!want), onclick: () => { update(c.place, { want: !want }); render(); } }, svg(want ? ICONS.star : ICONS.starEmpty), want ? 'Saved' : 'Want to go too'),
+      h('a', { class: 'btn', href: `#place/${c.place.id}` }, svg(ICONS.pin), 'Open place')),
+    name && [h('h2', {}, c.stamp ? 'Your reply' : 'Stamp a reply'), h('div', { class: 'rubbers' }, Object.keys(REPLIES).map(text => h('button', { type: 'button', 'aria-pressed': String(c.stamp === text), onclick: () => reply(text) }, rubber(text))))],
+    sent?.replies.length > 0 && [h('h2', {}, 'Replies'), h('div', { class: 'facts' }, sent.replies.map(r => h('div', { class: 'reply' }, h('b', {}, nameOf(r.from)), rubber(r.stamp)))), h('p', { class: 'sub' }, 'Only you see these replies.')],
+    h('button', { class: 'btn text wide', type: 'button', onclick: remove }, 'Delete postcard'));
+}
+const leaveCard = () => { if (visits.length > 1) history.back(); else location.hash = 'mail'; };
+
+// ---------- Friends ----------
+const spaced = code => code.match(/.{4}/g).join('-');
+const field = (label, props) => h('label', { class: 'field' }, label, h('input', { autocomplete: 'off', ...props }));
+const known = new Set(post.box.friends.map(f => f.id));
+function renderFriends() {
+  if (!post.account) return renderJoin();
+  const { friends, got } = post.box;
+  const code = h('div', { class: 'stamp code' }), share = h('button', { class: 'btn wide', type: 'button', disabled: true }, svg(ICONS.send), 'Send my code');
+  show('Friends', titleRow('Friends', () => back('#mail')),
+    friends.length > 0 && h('ul', { class: 'list letters' }, friends.map((f, i) => {
+      const cards = got.filter(c => c.from === f.id), fresh = cards.filter(c => !c.seen).length;
+      return h('li', { class: 'card', color: COLORS[i % COLORS.length] }, h('button', { class: 'open', type: 'button', 'aria-label': `${f.nickname}: change or remove`, onclick: () => editFriend(f) },
+        h('span', { class: 'stamp' }, h('span', { class: 'thumb' }, [...f.nickname][0].toUpperCase()), h('span', { class: 'cap' }, h('b', {}, f.nickname), h('span', { class: 'cat' }, fresh ? `${fresh} new` : cards.length ? plural(cards.length, 'postcard') : 'No postcards yet')))));
+    })),
+    h('div', { class: 'album' }, h('h2', {}, 'Add a friend')),
+    h('div', { class: 'list' }, h('a', { class: 'slot hot tall', href: '#scan' }, svg(ICONS.scan), 'Scan their code'), code),
+    h('p', { class: 'sub' }, 'Or let them scan yours. Each code works for one friend, then a new one appears.'), share,
+    h('details', {}, h('summary', {}, 'Your personal code'), h('p', { class: 'code-text' }, spaced(post.account.secret)),
+      h('p', { class: 'sub' }, `You are ${post.account.name}. You need this code to open your mailbox on a new phone, and it is in your backup too. Keep it to yourself: anyone who has it can read your postcards.`)));
+  Promise.all([post.rpc('invite'), import('./vendor/qrcode.js')]).then(([invite, { default: qrcode }]) => {
+    const qr = qrcode(0, 'M');
+    qr.addData(`EUROGUIDE:${invite}`);
+    qr.make();
+    const n = qr.getModuleCount();
+    let d = '';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
+    const el = document.createElement('template');
+    el.innerHTML = `<svg viewBox="0 0 ${n} ${n}" role="img" aria-label="Your QR code" shape-rendering="crispEdges"><path d="${d}"/></svg>`;
+    code.replaceChildren(el.content.firstChild);
+    share.disabled = false;
+    share.onclick = async () => {
+      const text = `Add me on Euro-Guide (${location.href.split('#')[0]}): open Mailbox, Friends, Scan their code, and type ${spaced(invite)}`;
+      try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast('Copied. Paste it in a message to your friend.'); } } catch { /* closed without sending */ }
+    };
+  }, () => code.replaceChildren(h('span', {}, 'Your code needs internet.')));
+}
+function renderJoin() {
+  const name = field('Your name', { maxlength: 30, required: true, name: 'name', autocomplete: 'given-name' }), secret = field('Personal code', { required: true, name: 'secret', autocapitalize: 'characters' });
+  const form = (action, button, ...nodes) => h('form', { onsubmit: async e => {
+    e.preventDefault();
+    const go = e.target.querySelector('button');
+    go.disabled = true;
+    try { await action(); await syncMail(); render(); } catch (err) {
+      toast(err.message === 'no account' ? 'No mailbox has this code. Check it for typing mistakes.' : err.message === 'storage' ? 'This browser’s storage is full or blocked.' : 'The mailbox can’t be reached. Check your connection.');
+      go.disabled = false;
+    }
+  } }, ...nodes, h('button', { class: 'btn primary wide' }, button));
+  show('Friends', titleRow('Open your mailbox', () => back('#mail')),
+    h('p', {}, 'Send a postcard from every place you visit, and get your friends’ postcards here.'),
+    form(() => post.join(name.lastChild.value.trim()), 'Open my mailbox', name, h('p', { class: 'sub' }, 'Friends see this name when they add you.')),
+    h('details', {}, h('summary', {}, 'I already have a personal code'), form(() => post.signIn(post.cleanSecret(secret.lastChild.value)), 'Use this code', secret)));
+}
+function editFriend(f, title) {
+  const nickname = field('Nickname', { maxlength: 30, required: true, value: f.nickname });
+  const change = async (work, failed) => { try { await work; await syncMail(); } catch { toast(failed); } if (location.hash === '#friends') render(); };
+  const box = h('dialog', { 'aria-label': title ?? f.nickname, onclose: () => box.remove() }, h('form', { method: 'dialog', onsubmit: () => {
+    const text = nickname.lastChild.value.trim();
+    if (text && text !== f.nickname) change(post.rpc('nickname', { p_friend: f.id, p_nickname: text }), 'The nickname could not be saved. Check your connection.');
+  } }, h('h1', {}, title ?? f.nickname), nickname, h('p', { class: 'sub' }, 'Only you see this name.'),
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary' }, 'Save'),
+      title ? null : h('button', { class: 'btn text', type: 'button', onclick: () => {
+        if (!confirm(`Remove ${f.nickname}? You will no longer see each other’s postcards.`)) return;
+        box.close();
+        known.delete(f.id);
+        change(post.rpc('unfriend', { p_friend: f.id }), 'Your friend could not be removed. Check your connection.');
+      } }, 'Remove friend'), title ? null : h('button', { class: 'btn text', type: 'button', onclick: () => box.close() }, 'Cancel'))));
+  document.body.append(box);
+  box.showModal();
+}
+async function addFriend(code) {
+  let friend;
+  try { friend = await post.rpc('accept', { p_code: code }); } catch (e) {
+    toast(e.message === 'used code' ? 'This code was already used or is too old. Ask your friend for a new one.' : e.message === 'own code' ? 'That is your own code.' : 'The mailbox can’t be reached. Check your connection.');
+    return;
+  }
+  known.add(friend.id);
+  await syncMail();
+  if (location.hash === '#scan') back('#friends');
+  editFriend(friend, `You found ${friend.nickname}`);
+}
+async function renderScan() {
+  if (!post.account) { location.hash = 'friends'; return; }
+  const video = h('video', { playsinline: true, muted: true, 'aria-label': 'Camera' }), status = h('p', { class: 'sub centre', role: 'status' }, 'Starting the camera…');
+  const typed = field('Or type their code', { required: true, autocapitalize: 'characters', placeholder: 'A1B2-C3D4-E5F6' });
+  video.muted = true;
+  show('Scan a friend’s code', titleRow('Scan a friend’s code', () => back('#friends')), h('div', { class: 'finder' }, video), status,
+    h('form', { onsubmit: async e => {
+      e.preventDefault();
+      const code = post.cleanSecret(typed.lastChild.value), go = e.target.querySelector('button');
+      if (!/^[0-9A-F]{12}$/.test(code)) { toast('A friend’s code has 12 characters, from 0 to 9 and A to F.'); return; }
+      go.disabled = true;
+      await addFriend(code);
+      go.disabled = false;
+    } }, typed, h('button', { class: 'btn wide' }, 'Add friend')));
+  let stream;
+  const here = () => location.hash === '#scan' && video.isConnected;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    const { default: jsQR } = await import('./vendor/jsqr.js');
+    video.srcObject = stream;
+    await video.play();
+    status.textContent = 'On their phone: Mailbox, then Friends.';
+    const canvas = document.createElement('canvas'), paper = canvas.getContext('2d', { willReadFrequently: true });
+    let last;
+    while (here()) {
+      const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight)), w = canvas.width = Math.round(video.videoWidth * scale), t = canvas.height = Math.round(video.videoHeight * scale);
+      if (w && t) {
+        paper.drawImage(video, 0, 0, w, t);
+        const text = jsQR(paper.getImageData(0, 0, w, t).data, w, t, { inversionAttempts: 'dontInvert' })?.data;
+        if (text && text !== last) {
+          last = text;
+          const code = /^EUROGUIDE:([0-9A-F]{12})$/.exec(text)?.[1];
+          if (code) await addFriend(code); else toast('That is not a Euro-Guide friend code.');
+        }
+      }
+      await new Promise(r => setTimeout(r, 150));
+    }
+  } catch { if (here()) status.textContent = 'The camera is not available. Allow it for this app, or type the code below.'; } finally { stream?.getTracks().forEach(t => t.stop()); }
+}
+
+// Fetches new post and redraws what is open, but never a page where something is being typed.
+async function syncMail() {
+  let changed = true;
+  const friends = post.box.friends.length, watched = watching;
+  try { changed = await post.sync(KINDS); } catch (e) {
+    if (e.message === 'too soon') toast('You already sent a postcard from here in the last 30 days. This one stays in your album.');
+    else if (e.message === 'too many') toast('That was the last of 30 postcards for today. This one stays in your album.');
+    else if (e.message === 'no friends') toast('You have no friends in your mailbox yet. This postcard stays in your album.');
+    else if (/^bad/.test(e.message)) toast('This postcard could not be sent. It stays in your album.');
+  }
+  if (!changed) return;
+  drawNav();
+  const top = content.scrollTop, newcomer = post.box.friends.find(f => !known.has(f.id));
+  if (/^#(mail|card)/.test(location.hash) || location.hash === '#friends' && post.box.friends.length !== friends) { render(); content.scrollTop = top; }
+  for (const f of post.box.friends) known.add(f.id);
+  if (newcomer && watched && location.hash === '#friends' && !document.querySelector('dialog')) editFriend(newcomer, `${newcomer.nickname} added you`);
+}
+// While the friends page is open, the friend who scans your code shows up by themselves.
+let watching = false;
+async function watchFriends() {
+  if (watching) return;
+  watching = true;
+  while (location.hash === '#friends' && post.account) {
+    if (!document.hidden) await syncMail();
+    await new Promise(r => setTimeout(r, 4000));
+  }
+  watching = false;
+}
+window.addEventListener('online', syncMail);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncMail(); });
 
 // ---------- Directions ----------
 const MODES = { foot: ['Walk', 'walking'], bike: ['Bike', 'bicycling'], car: ['Drive', 'driving'] };
@@ -842,7 +1184,7 @@ function drawPins() {
     for (const p of places.values()) if (onMap(p)) list.push(feature(p));
     map.getSource('places').setData(collection(list));
   }
-  const others = inAlbum() || going ? 'none' : 'visible';
+  const others = inAlbum() || inMail() || going ? 'none' : 'visible';
   for (const l of ['clusters', 'pins']) map.setLayoutProperty(l, 'visibility', others);
   map.setFilter('pins', ['!', ['any', ['has', 'point_count'], ['in', ['get', 'id'], ['literal', mine.map(s => s.place.id)]]]]);
   map.getSource('saved').setData(collection(mine.map(s => feature(s.place, { icon: s.visited ? 'tm-visited' : s.want ? 'tm-saved' : `tm-${s.place.c}` }))));
@@ -932,16 +1274,26 @@ function refresh() {
   drawPins();
   if (location.hash && !location.hash.startsWith('#area/')) location.hash = ''; else render();
 }
+function drawNav() {
+  const fresh = post.box.got.filter(c => !c.seen).length, tab = inMail() ? 'mail' : inAlbum() ? 'saved' : '';
+  const link = (to, icon, text, ...more) => h('a', { href: `#${to}`, 'aria-current': tab === to && 'page' }, svg(icon), text, ...more);
+  $('nav').replaceChildren(link('', ICONS.map, 'Map'), link('saved', ICONS.starEmpty, 'Album'),
+    link('mail', ICONS.mail, 'Mailbox', fresh > 0 && h('span', { class: 'count', 'aria-label': `${fresh} new` }, fresh)));
+}
 function render() {
   const onSaved = inAlbum();
-  $('nav').replaceChildren(
-    h('a', { href: '#', 'aria-current': !onSaved && 'page' }, svg(ICONS.map), 'Map'),
-    h('a', { href: '#saved', 'aria-current': onSaved && 'page' }, svg(ICONS.starEmpty), 'Album'));
+  drawNav();
   $('near').hidden = going;
   const searching = !location.hash && !area && $('search').value.trim().length > 1;
-  document.body.dataset.view = shownPlace ? (going || shownPlace.c === 'trail' ? 'trail' : 'place') : onSaved ? 'saved' : searching ? 'search' : 'map';
+  document.body.dataset.view = shownPlace ? (going || shownPlace.c === 'trail' ? 'trail' : 'place') : onSaved || inMail() ? 'saved' : searching ? 'search' : 'map';
   if (shownPlace) return going ? renderGo(shownPlace) : renderPlace(shownPlace);
   if (onSaved) return location.hash === '#saved' ? renderSaved() : renderYear();
+  if (inMail()) {
+    const [, page, id] = /^#(\w+)\/?(.*)$/.exec(location.hash);
+    if (!cardsReady) return show('Mailbox', h('div', { class: 'spinner' }));
+    if (page === 'friends' && post.online) watchFriends();
+    return page === 'picture' ? renderPicture() : page === 'card' ? renderCard(id) : page === 'mail' || !post.online ? renderMail() : page === 'scan' ? renderScan() : renderFriends();
+  }
   if (!dataReady) return;
   if (location.hash === '#countries') return renderCountries();
   if (locationDenied) return renderLocationHelp();
@@ -950,6 +1302,7 @@ function render() {
   renderNearby();
 }
 async function navigate() {
+  if (location.hash === '#picture' && !draft) dropHash(); // the app was reopened, and an unsaved picture is not kept
   const [, view, id] = /^#(place|go)\/([nwr]\d+)$/.exec(location.hash) ?? [];
   let p = id && findPlace(id);
   if (id && !p) {
@@ -976,7 +1329,8 @@ async function navigate() {
   area = next;
   drawArea();
   if (newArea) limit = PAGE;
-  if (!id) cameFrom = location.hash === '#countries' ? '' : location.hash;
+  if (location.hash.startsWith('#card/')) cameFrom ||= '#mail';
+  else if (!id && !inMail() || location.hash === '#mail') cameFrom = location.hash === '#countries' ? '' : location.hash;
   const changed = shownPlace !== (p || null) || going !== (view === 'go');
   going = view === 'go';
   shownPlace = p || null;
@@ -993,7 +1347,7 @@ async function navigate() {
       map.fitBounds(box.isEmpty() ? area.box : box, { padding: padding() });
     }
   } else if (location.hash === '#countries') setSize('half');
-  else if (inAlbum() || $('search').value) setSize('full');
+  else if (inAlbum() || inMail() || $('search').value) setSize('full');
   else if (panel.dataset.size === 'full') setSize('half');
   drawPins();
   content.scrollTop = 0;
@@ -1039,6 +1393,14 @@ $('search').addEventListener('keydown', e => {
 
 // ---------- Start ----------
 async function start() {
+  // A page that needs the postcards waits for them; the map does not.
+  post.loadCards().catch(() => toast('Your pictures can’t be opened: this browser’s storage is blocked.')).then(async () => {
+    cardsReady = true;
+    if (inMail()) navigate();
+    for (const place of new Map(post.mine().map(c => [c.place.id, c.place])).values()) await showOwnPicture(place);
+    if (inAlbum() || shownPlace && !document.activeElement?.matches('textarea, input') && post.mine().some(c => c.place.id === shownPlace.id)) render();
+    syncMail();
+  });
   try {
     await load('notable');
   } catch {
@@ -1049,7 +1411,7 @@ async function start() {
   dataReady = true;
   knownLoaded = load('known').then(() => {
     drawPins();
-    if (!shownPlace && !inAlbum()) render(); // an open place may have a note being typed
+    if (!shownPlace && !inAlbum() && !inMail()) render(); // an open place may have a note being typed
   }, () => toast('Some places could not be loaded. Reopen the app when you’re online.'));
   navigate();
   try { outlines = await getJson('data/countries.json'); } catch { return knownLoaded; } // the filter still works, only the fading is missing

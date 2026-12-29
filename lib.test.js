@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inArea, simplify, distanceKm, formatKm, parseKm, fold, foldQuery, safeUrl, parseBackup, formatTime, tripSteps, visitTotals } from './lib.js';
+import { inArea, simplify, distanceKm, formatKm, parseKm, fold, foldQuery, safeUrl, parseBackup, formatTime, tripSteps, visitTotals, cleanCard, mayPost } from './lib.js';
 
 test('distance Berlin to Munich is about 504 km', () => {
   const d = distanceKm({ lat: 52.52, lon: 13.405 }, { lat: 48.137, lon: 11.575 });
@@ -59,4 +59,17 @@ test('directions read as short instructions', () => {
     step('roundabout', 'right', 'Ring', 30, { exit: 2 }), step('exit roundabout', 'right', 'Ring', 70), step('continue', 'uturn', '', 10), step('arrive', 'left', '', 0),
   ]).map(s => `${s.text} ${Math.round(s.km * 1000)}`), ['Start on Seebrücke 300', 'Bear right 50', 'At the roundabout, take exit 2 onto Ring 100', 'Make a U-turn 10', 'Arrive, on the left 0']);
   assert.deepEqual([20, 2100, 3900].map(formatTime), ['1 min', '35 min', '1 h 05 min']);
+});
+test('one postcard per place every 30 days', () => {
+  const now = Date.parse('2027-04-10T12:00:00Z');
+  assert.equal(mayPost([], now), null);
+  assert.equal(mayPost(['2027-03-11T11:00:00Z', '2026-01-01T00:00:00Z'], now), null);
+  assert.equal(mayPost(['2026-01-01T00:00:00Z', '2027-03-14T12:00:00Z'], now).toISOString(), '2027-04-13T12:00:00.000Z');
+});
+test('postcards from a backup are cleaned', () => {
+  const card = { id: '0b9a4d0e-1111-4222-8333-444455556666', place: { id: 'w1', c: 'castle', n: 'Burg', lat: 50, lon: 7, bad: 1 }, at: '2027-03-14T12:00:00Z', message: 'Hi', state: 'sent', other: 1 };
+  assert.deepEqual(cleanCard(card, ['castle']), { id: card.id, place: { id: 'w1', c: 'castle', n: 'Burg', lat: 50, lon: 7 }, at: card.at, message: 'Hi', town: undefined, state: 'sent', gone: false });
+  assert.equal(cleanCard({ ...card, id: '../x' }, ['castle']), undefined);
+  assert.equal(cleanCard({ ...card, at: 'soon' }, ['castle']), undefined);
+  assert.equal(cleanCard({ ...card, place: null }, ['castle']), undefined);
 });

@@ -234,6 +234,58 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
 #toast { position: fixed; z-index: 9; left: 50%; bottom: calc(var(--nav) + 16px); translate: -50% 0; width: max-content; max-width: calc(100vw - 32px); padding: 12px 18px; background: #17304f; color: #fff; }
 #toast:empty { display: none; }
 
+/* Pictures, postcards and friends */
+.slots { margin-bottom: 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.slot { position: relative; min-height: 120px; padding: 4px; border: 2px dashed var(--control); background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--muted); font-size: 14px; font-weight: 600; line-height: 1.2; text-align: center; text-decoration: none; overflow: hidden; }
+.slot.hot { border: 3px dashed var(--red); color: var(--red); }
+.slot.tall { height: 204px; font-size: 16px; }
+.slot svg { width: 28px; height: 28px; }
+.slot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.postcard { margin: 6px 0 0; }
+.front { position: relative; height: 290px; margin: 0 10px; padding: 10px; rotate: -2deg; background: var(--surface); box-shadow: 0 2px 8px #17304f40; }
+.front img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.front .name { position: absolute; left: 10px; top: 10px; max-width: 85%; padding: 5px 12px 7px; background: var(--c); color: #fff; line-height: 1.25; }
+.front .name b { display: block; font-size: 20px; }
+.front svg.i, .little svg.i { display: block; width: 60%; height: 60%; margin: auto; color: var(--muted); }
+.backside { position: relative; display: grid; grid-template-columns: 1fr 132px; min-height: 236px; margin-top: -34px; rotate: 1deg; background: var(--surface); box-shadow: 0 2px 8px #17304f40; }
+.written { width: calc(100% - 14px); height: 204px; margin: 14px 0 14px 14px; padding: 0 6px 0 0; overflow-y: auto; resize: none; font-size: 19px; line-height: 34px; overflow-wrap: anywhere; white-space: pre-wrap; background: repeating-linear-gradient(#0000 0 32px, var(--line) 32px 33px, #0000 33px 34px) local; }
+p.written { height: auto; min-height: 204px; }
+.address { display: flex; flex-direction: column; justify-content: space-between; margin: 14px 0; padding: 0 12px; border-left: 1px solid var(--line); font-size: 15px; }
+.address > div:last-child span { display: block; padding: 3px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.little { position: relative; filter: drop-shadow(0 0 1px #17304f99); }
+.little .stamp { width: 84px; height: 96px; margin-left: auto; padding: 8px; }
+.little img { width: 100%; height: 100%; object-fit: cover; }
+.little .mark { left: -14px; top: 34px; width: 112px; animation: none; }
+.btn.post { background: #b8302a; color: #fff; }
+.btn.wide { width: 100%; margin: 6px 0; }
+.title-row .btn { flex: none; }
+.centre { text-align: center; }
+.who { position: absolute; top: 11px; left: 11px; max-width: calc(100% - 22px); padding: 1px 8px 2px; background: #17304f; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.who.fresh { background: #b8302a; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+a.open { display: block; text-decoration: none; }
+.count { position: absolute; margin: -34px 0 0 30px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #b8302a; color: #fff; font-size: 13px; font-weight: 700; line-height: 20px; text-align: center; }
+.letters .stamp { height: 168px; }
+.letters .thumb { font-size: 60px; font-weight: 700; }
+.rubber { display: inline-block; padding: 4px 10px 5px; border: 3px solid var(--c); outline: 1px solid var(--c); outline-offset: 2px; color: var(--c); background: #fff; font-weight: 800; font-size: 17px; letter-spacing: .06em; line-height: 1.1; rotate: -2deg; }
+.rubbers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.rubbers button { min-height: 60px; padding: 0; border: 3px solid #0000; background: #fff; display: grid; place-items: center; }
+.rubbers button[aria-pressed=true] { border-color: var(--focus); }
+.facts .reply { align-items: center; justify-content: space-between; }
+.code { display: grid; height: 204px; place-items: center; color: #17304f; text-align: center; }
+.code svg { width: 100%; max-height: 100%; fill: #17304f; }
+.code-text { padding: 14px; background: var(--surface); font-size: 21px; font-weight: 700; letter-spacing: .06em; text-align: center; user-select: all; -webkit-user-select: all; }
+details { margin: 14px 0; }
+summary { display: flex; align-items: center; min-height: 44px; color: var(--link); font-weight: 600; cursor: pointer; }
+.field { display: block; margin: 14px 0 0; font-weight: 600; }
+.field input { display: block; width: 100%; height: 52px; margin-top: 6px; padding: 0 14px; border: 0; background: var(--surface); font-size: 19px; }
+.finder { position: relative; aspect-ratio: 1; overflow: hidden; background: #0b1220; }
+.finder video { width: 100%; height: 100%; object-fit: cover; }
+.finder::after { content: ''; position: absolute; inset: 14%; border: 3px solid #fff; }
+dialog { width: calc(100% - 40px); max-width: 400px; padding: 22px 20px 10px; border: 0; background: var(--bg); color: var(--text); }
+dialog h1 { font-size: 25px; overflow-wrap: anywhere; }
+dialog::backdrop { background: #0b1220a8; }
+
 [data-view=place] #handle-text, [data-view=trail] #handle-text, [data-view=saved] #handle-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 [data-view=place] .chevron, [data-view=trail] .chevron, [data-view=saved] .chevron { display: none; }
 
@@ -255,6 +307,7 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
   #nav a { font-size: 16px; border-bottom: 3px solid transparent; border-top: 3px solid transparent; padding: 0 4px; color: var(--text); }
   #nav a svg { display: none; }
   #nav a[aria-current] { border-bottom-color: var(--red); }
+  .count { position: static; margin: 0; }
   #search-box { position: fixed; z-index: 6; top: 8px; right: 20px; width: min(400px, 36vw); margin: 0; }
   #search { box-shadow: none; background: var(--bg); }
   #top { inset: 64px 0 auto; z-index: 5; } /* same level as the bar, so the search box sits on it */
