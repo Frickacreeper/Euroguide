@@ -1,7 +1,14 @@
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'lib.js', 'mail.js', 'config.js', 'intro.js', 'share.js', 'manifest.webmanifest', 'icon-pin-192.png', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl-worker.js', 'vendor/maplibre-gl.css', 'vendor/jost-latin.woff2', 'vendor/jost-latin-ext.woff2', 'data/countries.json', 'data/de/notable.json', 'data/fr/notable.json', 'data/ch/notable.json', 'data/at/notable.json', 'data/es/notable.json', 'data/de/known.json', 'data/fr/known.json', 'data/ch/known.json', 'data/at/known.json', 'data/es/known.json'];
 
 // All or nothing: after a dropped connection the old version stays whole, instead of old and new files being mixed.
-const refresh = () => caches.open('app').then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'no-cache' }))));
+async function refresh() {
+  const cache = await caches.open('app'), code = SHELL.filter(u => /^[a-z]+\.(html|css|js)$/.test(u)); // every real update changes one of these
+  const read = () => Promise.all(code.map(async u => (await cache.match(u))?.text()));
+  const before = await read();
+  await cache.addAll(SHELL.map(u => new Request(u, { cache: 'no-cache' })));
+  const after = await read();
+  if (before.some(Boolean) && before.some((text, i) => text !== after[i])) for (const page of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) page.postMessage('new version');
+}
 const own = new Set(SHELL.map(u => new URL(u, location).href));
 
 self.addEventListener('install', e => {

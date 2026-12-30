@@ -1462,4 +1462,10 @@ render();
 applyStyle();
 // The offline copy is made last, so it does not slow down the first open.
 if (!localStorage.getItem(INTRO_STORE) && !location.hash) showIntro(); // once, but not over a page opened from a link or a notification
+navigator.serviceWorker?.addEventListener('message', e => {
+  if (e.data !== 'new version') return;
+  $('update').replaceChildren(svg(ICONS.down), 'New version available. Tap to update.');
+  $('update').hidden = false;
+});
+$('update').addEventListener('click', () => { if (!draft || confirm('Update now? The postcard you are writing will be lost.')) location.reload(); });
 start().finally(() => navigator.serviceWorker?.register('sw.js'));

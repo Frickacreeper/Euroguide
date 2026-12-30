@@ -38,7 +38,7 @@ About 45,000 well-known places are shown at first, including day hikes of up to 
    **iPhone (Safari):** tap **Share**, then **Add to Home Screen**. From then on, open it from the Home Screen: that app keeps its own saved places, separate from Safari.
 3. Open it once while you are online, so it can store the places on your phone.
 
-Updates arrive by themselves. A new version appears the second time you open the app.
+Updates arrive by themselves. When one is ready, a small line under the category buttons lets you update with a tap. Otherwise it appears the next time you open the app.
 
 ## Without internet
 
