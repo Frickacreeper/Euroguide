@@ -58,16 +58,30 @@ async function postcard({ photo, color, icon, name, town, country, date }) {
   postmark(g, sx + 2, sy + 226, 2.05, town ?? 'Wishpost', date);
   return cv;
 }
+// The photo fills the background out of focus. It is made tiny and enlarged in steps, because Safari cannot blur a canvas.
+function blurred(img, W, T) {
+  let c = img, w = img.width, t = img.height;
+  const resize = (nw, nt, draw) => { const next = canvas(nw, nt), g = next.getContext('2d'); g.imageSmoothingQuality = 'high'; draw(g); c = next; w = nw; t = nt; };
+  const k = Math.max(W / w, T / t), cw = W / k, ct = T / k;
+  resize(288, 512, g => g.drawImage(img, (img.width - cw) / 2, (img.height - ct) / 2, cw, ct, 0, 0, 288, 512));
+  while (w > 18) resize(w / 2, t / 2, g => g.drawImage(c, 0, 0, w / 2, t / 2));
+  while (w < W / 2) resize(w * 2, t * 2, g => g.drawImage(c, 0, 0, w * 2, t * 2));
+  return c;
+}
 // photo: address of the picture; icon: the inside of an SVG; date: ['14 Mar', '2027']
 export async function storyPicture(p) {
   const card = await postcard(p), W = 1080, T = 1920, cv = canvas(W, T), g = cv.getContext('2d');
-  g.fillStyle = '#d5dfe3'; g.fillRect(0, 0, W, T);
+  g.imageSmoothingQuality = 'high'; g.drawImage(blurred(await load(p.photo), W, T), 0, 0, W, T);
+  g.fillStyle = '#17304f4d'; g.fillRect(0, 0, W, T); // a little darker, so that the postcard and the logo stand out
   const edge = 30; g.save(); g.beginPath(); g.rect(0, 0, W, T); g.rect(edge, edge, W - 2 * edge, T - 2 * edge); g.clip('evenodd'); // airmail border
   for (let i = -T, n = 0; i < W + T; i += 60, n++) { g.fillStyle = ['#b8302a', '#fff', '#234f8c', '#fff'][n % 4]; g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 60, 0); g.lineTo(i + 60 - T, T); g.lineTo(i - T, T); g.fill(); } g.restore();
-  const k = Math.min(900 / card.width, 1240 / card.height), w = card.width * k, t = card.height * k, mid = 890;
-  g.save(); g.translate(W / 2, mid); g.rotate(-.035); g.shadowColor = '#17304f70'; g.shadowBlur = 50; g.shadowOffsetY = 18; g.imageSmoothingQuality = 'high'; g.drawImage(card, -w / 2, -t / 2, w, t); g.restore();
-  const logo = await load('icon-pin-192.png'); g.font = font(52); const tw = g.measureText('Wishpost').width, x = (W - 76 - 20 - tw) / 2, y = 1640;
-  g.save(); g.beginPath(); g.roundRect(x, y, 76, 76, 17); g.clip(); g.drawImage(logo, x, y, 76, 76); g.restore();
-  g.fillStyle = NAVY; g.textBaseline = 'middle'; g.fillText('Wishpost', x + 96, y + 40);
+  const k = Math.min(955 / card.width, 1600 / card.height), w = card.width * k, t = card.height * k;
+  g.save(); g.translate(W / 2, 915); g.rotate(-.025); g.shadowColor = '#0b122090'; g.shadowBlur = 50; g.shadowOffsetY = 18; g.imageSmoothingQuality = 'high'; g.drawImage(card, -w / 2, -t / 2, w, t); g.restore();
+  const logo = await load('icon-pin-192.png'); g.font = font(34); g.textBaseline = 'middle';
+  const x = W - edge - 28 - g.measureText('Wishpost').width, y = T - edge - 53;
+  g.shadowColor = '#0b1220c0'; g.shadowBlur = 14;
+  g.fillStyle = NAVY; g.beginPath(); g.roundRect(x - 62, y - 25, 50, 50, 11); g.fill();
+  g.fillStyle = '#fff'; g.fillText('Wishpost', x, y + 2);
+  g.shadowBlur = 0; g.beginPath(); g.roundRect(x - 62, y - 25, 50, 50, 11); g.clip(); g.drawImage(logo, x - 62, y - 25, 50, 50);
   return new Promise((done, failed) => cv.toBlob(blob => blob ? done(blob) : failed(new Error('no picture')), 'image/jpeg', .9));
 }
