@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inArea, simplify, distanceKm, formatKm, parseKm, fold, foldQuery, safeUrl, parseBackup, formatTime, tripSteps, visitTotals, cleanCard, mayPost } from './lib.js';
+import { inArea, simplify, distanceKm, formatKm, parseKm, fold, foldQuery, safeUrl, parseBackup, formatTime, tripSteps, visitTotals, cleanCard, mayPost, friendCode } from './lib.js';
 
 test('distance Berlin to Munich is about 504 km', () => {
   const d = distanceKm({ lat: 52.52, lon: 13.405 }, { lat: 48.137, lon: 11.575 });
@@ -72,4 +72,13 @@ test('postcards from a backup are cleaned', () => {
   assert.equal(cleanCard({ ...card, id: '../x' }, ['castle']), undefined);
   assert.equal(cleanCard({ ...card, at: 'soon' }, ['castle']), undefined);
   assert.equal(cleanCard({ ...card, place: null }, ['castle']), undefined);
+});
+test('a friend code is found in a pasted message', () => {
+  const app = 'https://frickacreeper.github.io/Wishpost/';
+  assert.equal(friendCode(`Add me on Wishpost (${app}): open Mailbox, Friends, Scan their code, and type A1B2-C3D4-E5F6`), 'A1B2C3D4E5F6');
+  assert.equal(friendCode('A1B2-C3D4-E5F6 is my code'), 'A1B2C3D4E5F6');
+  assert.equal(friendCode(' a1b2 c3d4 e5f6 '), 'A1B2C3D4E5F6');
+  assert.equal(friendCode('a1b2c3d4e5f6'), 'A1B2C3D4E5F6');
+  assert.equal(friendCode(app), null);
+  assert.equal(friendCode('A1B2-C3D4'), null);
 });

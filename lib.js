@@ -128,3 +128,10 @@ export function tripSteps(steps) {
   }
   return out;
 }
+
+// Reads a friend's code, with or without dashes. Older versions sent it inside a message, so it is found in there too.
+export function friendCode(text) {
+  const plain = t => t.toUpperCase().replace(/[^0-9A-Z]/g, '');
+  const code = plain(/[0-9A-F]{4}[-‐–—][0-9A-F]{4}[-‐–—][0-9A-F]{4}/i.exec(text)?.[0] ?? text);
+  return /^[0-9A-F]{12}$/.test(code) ? code : null;
+}

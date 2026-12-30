@@ -1,5 +1,5 @@
 import { Map as MapView, Marker, NavigationControl, LngLatBounds, setWorkerUrl } from './vendor/maplibre-gl.js';
-import { inArea, simplify, distanceKm, formatKm, fold, foldQuery, safeUrl, parseBackup, formatTime, tripSteps, visitTotals, cleanPlace } from './lib.js';
+import { inArea, simplify, distanceKm, formatKm, fold, foldQuery, safeUrl, parseBackup, formatTime, tripSteps, visitTotals, cleanPlace, friendCode } from './lib.js';
 import * as post from './mail.js';
 
 setWorkerUrl(new URL('vendor/maplibre-gl-worker.js', location.href).href);
@@ -843,6 +843,7 @@ const known = new Set(post.box.friends.map(f => f.id));
 function renderFriends() {
   if (!post.account) return renderJoin();
   const { friends, got } = post.box;
+  const typed = field('Got a friend’s code? Paste it here', { required: true, autocapitalize: 'characters', placeholder: 'A1B2-C3D4-E5F6' });
   const code = h('div', { class: 'stamp code' }), share = h('button', { class: 'btn wide', type: 'button', disabled: true }, svg(ICONS.send), 'Send my code');
   show('Friends', titleRow('Friends', () => back('#mail')),
     friends.length > 0 && h('ul', { class: 'list letters' }, friends.map((f, i) => {
@@ -853,6 +854,14 @@ function renderFriends() {
     h('div', { class: 'album' }, h('h2', {}, 'Add a friend')),
     h('div', { class: 'list' }, h('a', { class: 'slot hot tall', href: '#scan' }, svg(ICONS.scan), 'Scan their code'), code),
     h('p', { class: 'sub' }, 'Or let them scan yours. Each code works for one friend, then a new one appears.'), share,
+    h('form', { onsubmit: async e => {
+      e.preventDefault();
+      const code = friendCode(typed.lastChild.value), go = e.target.querySelector('button');
+      if (!code) { toast('No friend code found. It looks like A1B2-C3D4-E5F6.'); return; }
+      go.disabled = true;
+      await addFriend(code);
+      go.disabled = false;
+    } }, typed, h('button', { class: 'btn wide' }, 'Add friend')),
     h('details', {}, h('summary', {}, 'Your personal code'), h('p', { class: 'code-text' }, spaced(post.account.secret)),
       h('p', { class: 'sub' }, `You are ${post.account.name}. You need this code to open your mailbox on a new phone, and it is in your backup too. Keep it to yourself: anyone who has it can read your postcards.`)));
   Promise.all([post.rpc('invite'), import('./vendor/qrcode.js')]).then(([invite, { default: qrcode }]) => {
@@ -867,7 +876,7 @@ function renderFriends() {
     code.replaceChildren(el.content.firstChild);
     share.disabled = false;
     share.onclick = async () => {
-      const text = `Add me on Wishpost (${location.href.split('#')[0]}): open Mailbox, Friends, Scan their code, and type ${spaced(invite)}`;
+      const text = spaced(invite);
       try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast('Copied. Paste it in a message to your friend.'); } } catch { /* closed without sending */ }
     };
   }, () => code.replaceChildren(h('span', {}, 'Your code needs internet.')));
@@ -919,17 +928,8 @@ async function addFriend(code) {
 async function renderScan() {
   if (!post.account) { location.hash = 'friends'; return; }
   const video = h('video', { playsinline: true, muted: true, 'aria-label': 'Camera' }), status = h('p', { class: 'sub centre', role: 'status' }, 'Starting the camera…');
-  const typed = field('Or type their code', { required: true, autocapitalize: 'characters', placeholder: 'A1B2-C3D4-E5F6' });
   video.muted = true;
-  show('Scan a friend’s code', titleRow('Scan a friend’s code', () => back('#friends')), h('div', { class: 'finder' }, video), status,
-    h('form', { onsubmit: async e => {
-      e.preventDefault();
-      const code = post.cleanSecret(typed.lastChild.value), go = e.target.querySelector('button');
-      if (!/^[0-9A-F]{12}$/.test(code)) { toast('A friend’s code has 12 characters, from 0 to 9 and A to F.'); return; }
-      go.disabled = true;
-      await addFriend(code);
-      go.disabled = false;
-    } }, typed, h('button', { class: 'btn wide' }, 'Add friend')));
+  show('Scan a friend’s code', titleRow('Scan a friend’s code', () => back('#friends')), h('div', { class: 'finder' }, video), status);
   let stream;
   const here = () => location.hash === '#scan' && video.isConnected;
   try {
@@ -953,7 +953,7 @@ async function renderScan() {
       }
       await new Promise(r => setTimeout(r, 150));
     }
-  } catch { if (here()) status.textContent = 'The camera is not available. Allow it for this app, or type the code below.'; } finally { stream?.getTracks().forEach(t => t.stop()); }
+  } catch { if (here()) status.textContent = 'The camera is not available. Allow it for this app, or paste their code on the Friends page.'; } finally { stream?.getTracks().forEach(t => t.stop()); }
 }
 
 // Fetches new post and redraws what is open, but never a page where something is being typed.

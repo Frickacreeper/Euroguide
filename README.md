@@ -25,7 +25,7 @@ About 45,000 well-known places are shown at first, including day hikes of up to 
 
 - **Fill your album.** Save places and add your own notes. When you've been somewhere, its stamp gets a postmark with the town and date.
 - **Take a picture** and write on the back of the postcard. Your picture becomes the place's stamp.
-- **Swap postcards with friends.** Scan each other's QR code in **Mailbox → Friends**. Every postcard you send goes to all your friends, and they can stamp a reply. You can send one from each place every 30 days, while you are within 1 km of it (5 km for lakes).
+- **Swap postcards with friends.** Scan each other's QR code in **Mailbox → Friends**, or send your code in a message. Every postcard you send goes to all your friends, and they can stamp a reply. You can send one from each place every 30 days, while you are within 1 km of it (5 km for lakes).
 - **Get a notification** when a postcard arrives. On an iPhone this needs iOS 16.4 or later and the app on your Home Screen.
 - **New here?** A short introduction shows once, and again from **How it works** on the **Album** page.
 - **Look back on your year in stamps,** as a whole or month by month: places, countries, trail kilometres and a map that fills in.
