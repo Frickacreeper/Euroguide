@@ -28,6 +28,7 @@ const ICONS = {
   globe: '<path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18z" fill="none" stroke="currentColor" stroke-width="1.800"/>',
   up: '<path d="M12 15V3.500M7.500 7.500 12 3l4.500 4.500M4 13v7h16v-7" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/>',
   down: '<path d="M12 3v11.500M7.500 10.500 12 15l4.500-4.500M4 13v7h16v-7" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/>',
+  expand: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/>',
   close: '<path d="m5 5 14 14M19 5 5 19" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/>',
   offline: '<path d="M3 3l18 18M8.500 15.500a5 5 0 0 1 7 0M5 12a10 10 0 0 1 5-2.700M14.500 9.500A10 10 0 0 1 19 12M2 8.500A15 15 0 0 1 7 5.500M11 4.600a15 15 0 0 1 11 3.900" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="19" r="1.500"/>',
   noPin: '<path d="M12 2.500c4 0 7 3 7 6.800 0 4.700-7 12.200-7 12.200S5 14 5 9.300c0-3.800 3-6.800 7-6.800zM3 3l18 18" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round"/><circle cx="12" cy="9.500" r="2.300"/>',
@@ -713,10 +714,10 @@ $('camera').addEventListener('change', async e => {
 // shortcut: one distance for every place, and a longer one for lakes, whose point is in the middle; use outlines if big places get refused
 const tooFar = ({ place, away }) => away > (place.c === 'lake' ? 5 : 1); // km; the introduction (intro.js) mentions these too
 
-function postcard({ photo, place, town, at, message, from, to }) {
+function postcard({ photo, place, town, at, message, from, to, open }) {
   const [, , color] = CATS[place.c];
   return h('div', { class: 'postcard', color },
-    h('div', { class: 'front' }, photo(`Picture of ${place.e ?? place.n}`), h('div', { class: 'name' }, h('b', {}, place.e ?? place.n), town)),
+    h(open ? 'button' : 'div', { class: 'front', type: open && 'button', onclick: open }, photo(`Picture of ${place.e ?? place.n}`), h('span', { class: 'name' }, h('b', {}, place.e ?? place.n), town), open && h('span', { class: 'expand' }, svg(ICONS.expand), h('span', { class: 'hidden' }, 'Show the whole picture'))),
     h('div', { class: 'backside' }, message,
       h('div', { class: 'address' }, h('div', { class: 'little' }, h('span', { class: 'stamp' }, photo('')), postmark({ on: localDay(at), town: town || undefined })),
         h('div', {}, h('span', {}, `To: ${to}`), h('span', {}, `From: ${from}`)))));
@@ -809,6 +810,31 @@ function renderMail() {
     moreButton(list.length),
     !all.length && emptyState('No postcards yet', post.online && !post.box.friends.length ? 'Pictures you take at a place land here. Add friends to swap postcards with them.' : 'Open a place you’re at and tap “Take a picture”. Your postcard lands here.'));
 }
+// The page shows part of a tall picture; a tap brings the whole one to the front, growing out of its place on the page.
+async function popOut(front) {
+  const small = front.querySelector('img');
+  if (!small?.naturalWidth || document.querySelector('.pop')) return; // still loading, or not on this phone
+  const img = h('img', { src: small.src, alt: small.alt }), paper = h('div', { class: 'paper-front' }, img, h('div', { class: 'name' }, ...[...front.querySelector('.name').childNodes].map(n => n.cloneNode(true))));
+  const box = h('dialog', { class: 'pop', 'aria-label': small.alt, onclose: () => { window.removeEventListener('hashchange', gone); front.style.visibility = ''; box.remove(); } }, paper, h('button', { class: 'round', type: 'button', 'aria-label': 'Close' }, svg(ICONS.close)));
+  const gone = () => box.close();
+  await img.decode().catch(() => {});
+  if (!front.isConnected) return;
+  document.body.append(box);
+  box.showModal();
+  window.addEventListener('hashchange', gone);
+  const move = back => {
+    const a = front.getBoundingClientRect(), b = paper.getBoundingClientRect();
+    const there = { transform: `translate(${a.x + a.width / 2 - b.x - b.width / 2}px, ${a.y + a.height / 2 - b.y - b.height / 2}px) scale(${a.width / b.width}) rotate(-2deg)`, opacity: back ? 0 : .3 };
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return paper.animate(back ? [{}, there] : [there, {}], { duration: still ? 0 : back ? 200 : 380, easing: back ? 'ease-in' : 'cubic-bezier(.2, .9, .3, 1.2)', fill: back ? 'forwards' : 'none' }).finished;
+  };
+  move();
+  front.style.visibility = 'hidden';
+  let closing;
+  const close = e => { e?.preventDefault(); if (closing) return; closing = true; box.classList.add('leaving'); move(true).catch(() => {}).then(() => box.close()); };
+  box.addEventListener('click', close);
+  box.addEventListener('cancel', close);
+}
 const rubber = text => h('span', { class: 'rubber', color: REPLIES[text] }, text);
 function renderCard(id) {
   const own = post.cards.get(id), c = own && !own.gone ? own : post.box.got.find(x => x.id === id);
@@ -829,7 +855,7 @@ function renderCard(id) {
   };
   const want = saved[c.place.id]?.want;
   show(name ? `From ${name}` : 'Your postcard', titleRow(name ? `From ${name}` : 'Your postcard', leaveCard),
-    postcard({ ...c, photo: alt => cardPhoto(id, alt), message: h('p', { class: 'written' }, c.message), from: name ?? 'you', to: name ? 'you' : c.state === 'album' ? 'your album' : sent ? plural(sent.friends, 'friend') : 'your friends' }),
+    postcard({ ...c, open: e => popOut(e.currentTarget), photo: alt => cardPhoto(id, alt), message: h('p', { class: 'written' }, c.message), from: name ?? 'you', to: name ? 'you' : c.state === 'album' ? 'your album' : sent ? plural(sent.friends, 'friend') : 'your friends' }),
     !name && c.state === 'waiting' && h('p', { class: 'sub centre' }, navigator.onLine ? 'On its way to your friends…' : 'Waiting for internet. It goes out the next time the app is open and online.'),
     h('div', { class: 'actions' }, name && h('button', { class: `btn${want ? ' saved' : ''}`, type: 'button', 'aria-pressed': String(!!want), onclick: () => { update(c.place, { want: !want }); render(); } }, svg(want ? ICONS.star : ICONS.starEmpty), want ? 'Saved' : 'Want to go too'),
       h('a', { class: 'btn', href: `#place/${c.place.id}` }, svg(ICONS.pin), 'Open place'),
