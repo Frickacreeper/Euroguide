@@ -1394,7 +1394,8 @@ $('search').addEventListener('keydown', e => {
 });
 
 // ---------- Introduction ----------
-const INTRO_STORE = 'euro-guide-intro';
+// On Android the installed app shares its storage with the browser, but the introduction should show in both.
+const INTRO_STORE = matchMedia('(display-mode: standalone)').matches ? 'euro-guide-intro-app' : 'euro-guide-intro';
 function showIntro() {
   import('./intro.js').then(({ openIntro }) => {
     openIntro({ h, svg, ICONS, CATS, postmark });
@@ -1438,5 +1439,5 @@ renderBanners();
 render();
 applyStyle();
 // The offline copy is made last, so it does not slow down the first open.
-if (!localStorage.getItem(INTRO_STORE) && !Object.keys(saved).length && !post.account && !location.hash) showIntro(); // only for newcomers
+if (!localStorage.getItem(INTRO_STORE) && !location.hash) showIntro(); // once, but not over a page opened from a link or a notification
 start().finally(() => navigator.serviceWorker?.register('sw.js'));
