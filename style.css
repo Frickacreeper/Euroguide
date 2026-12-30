@@ -284,6 +284,10 @@ summary { display: flex; align-items: center; min-height: 44px; color: var(--lin
 .finder::after { content: ''; position: absolute; inset: 14%; border: 3px solid #fff; }
 dialog { width: calc(100% - 40px); max-width: 400px; padding: 22px 20px 10px; border: 0; background: var(--bg); color: var(--text); }
 dialog h1 { font-size: 25px; overflow-wrap: anywhere; }
+.share { max-width: 360px; }
+.share .actions { flex-wrap: nowrap; margin: 0 0 10px; }
+.share .btn { flex: 1 1 0; }
+.share img { display: block; width: auto; max-width: 100%; max-height: calc(100dvh - 170px); margin: 0 auto 14px; }
 dialog::backdrop { background: #0b1220a8; }
 
 /* Introduction */

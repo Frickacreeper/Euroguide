@@ -538,6 +538,9 @@ async function exportBackup() {
   const file = new File([JSON.stringify({ ...JSON.parse(backupText()), cards, account: post.account ?? undefined })], `wishpost-backup-${today()}.json`, { type: 'application/json' });
   // An app on an iPhone's home screen cannot download files, but it can share them, for example to Files.
   if (navigator.standalone && navigator.canShare?.({ files: [file] })) { navigator.share({ files: [file] }).catch(() => {}); return; }
+  download(file);
+}
+function download(file) {
   const url = URL.createObjectURL(file);
   h('a', { href: url, download: file.name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -829,10 +832,29 @@ function renderCard(id) {
     postcard({ ...c, photo: alt => cardPhoto(id, alt), message: h('p', { class: 'written' }, c.message), from: name ?? 'you', to: name ? 'you' : c.state === 'album' ? 'your album' : sent ? plural(sent.friends, 'friend') : 'your friends' }),
     !name && c.state === 'waiting' && h('p', { class: 'sub centre' }, navigator.onLine ? 'On its way to your friends…' : 'Waiting for internet. It goes out the next time the app is open and online.'),
     h('div', { class: 'actions' }, name && h('button', { class: `btn${want ? ' saved' : ''}`, type: 'button', 'aria-pressed': String(!!want), onclick: () => { update(c.place, { want: !want }); render(); } }, svg(want ? ICONS.star : ICONS.starEmpty), want ? 'Saved' : 'Want to go too'),
-      h('a', { class: 'btn', href: `#place/${c.place.id}` }, svg(ICONS.pin), 'Open place')),
+      h('a', { class: 'btn', href: `#place/${c.place.id}` }, svg(ICONS.pin), 'Open place'),
+      !name && h('button', { class: 'btn', type: 'button', onclick: e => sharePicture(c, e.currentTarget) }, svg(ICONS.up), 'Share picture')),
     name && [h('h2', {}, c.stamp ? 'Your reply' : 'Stamp a reply'), h('div', { class: 'rubbers' }, Object.keys(REPLIES).map(text => h('button', { type: 'button', 'aria-pressed': String(c.stamp === text), onclick: () => reply(text) }, rubber(text))))],
     sent?.replies.length > 0 && [h('h2', {}, 'Replies'), h('div', { class: 'facts' }, sent.replies.map(r => h('div', { class: 'reply' }, h('b', {}, nameOf(r.from)), rubber(r.stamp)))), h('p', { class: 'sub' }, 'Only you see these replies.')],
     h('button', { class: 'btn text wide', type: 'button', onclick: remove }, 'Delete postcard'));
+}
+// The finished picture is shown first: phones only open the share menu right after a tap, and drawing takes a moment.
+async function sharePicture(c, button) {
+  button.disabled = true;
+  try {
+    const { storyPicture } = await import('./share.js'), [year, month, day] = localDay(c.at).split('-'), country = countryOf(c.place), [, , color, icon] = CATS[c.place.c];
+    const blob = await storyPicture({ photo: await post.photoUrl(c.id), color, icon, name: c.place.e ?? c.place.n, town: c.town, country: country === 'Elsewhere' ? undefined : country,
+      date: [`${+day} ${new Date(Date.UTC(year, month - 1, day)).toLocaleString('en', { month: 'short', timeZone: 'UTC' })}`, year] });
+    if (!button.isConnected) return;
+    const file = new File([blob], `wishpost-${localDay(c.at)}.jpg`, { type: 'image/jpeg' }), url = URL.createObjectURL(file);
+    const phone = matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] });
+    const box = h('dialog', { class: 'share', 'aria-label': 'Share picture', onclose: () => { box.remove(); URL.revokeObjectURL(url); } },
+      h('img', { src: url, alt: `Your postcard from ${c.place.e ?? c.place.n}, ready to share` }),
+      h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => box.close() }, 'Close'),
+        h('button', { class: 'btn primary', type: 'button', onclick: () => { if (phone) navigator.share({ files: [file] }).catch(e => { if (e.name !== 'AbortError') download(file); }); else download(file); } }, svg(phone ? ICONS.send : ICONS.down), phone ? 'Share' : 'Download')));
+    document.body.append(box);
+    box.showModal();
+  } catch { toast('The picture could not be made. Check your connection and try again.'); } finally { button.disabled = false; }
 }
 const leaveCard = () => { if (visits.length > 1) history.back(); else location.hash = 'mail'; };
 
